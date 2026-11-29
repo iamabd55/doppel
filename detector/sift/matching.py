@@ -78,6 +78,38 @@ def match_within_image(
     return pts1, pts2, ratios_list
 
 
+def match_spatial_neighbors(keypoints, descriptors, ratio_threshold, min_dist):
+    """Apply Lowe's ratio to distinct, spatially eligible keypoint locations."""
+    points = np.asarray([kp.pt for kp in keypoints], dtype=np.float32).reshape(-1, 2)
+    if len(descriptors) < 3:
+        return points[:0], points[:0]
+
+    matcher = cv2.BFMatcher(cv2.NORM_L2)
+    neighbors = matcher.knnMatch(descriptors, descriptors, k=min(16, len(descriptors)))
+    pairs = set()
+    min_dist_sq = min_dist ** 2
+    for query, matches in enumerate(neighbors):
+        best = None
+        for candidate in matches:
+            target = candidate.trainIdx
+            dx, dy = points[query] - points[target]
+            if target == query or dx * dx + dy * dy < min_dist_sq:
+                continue
+            if best is None:
+                best = candidate
+                continue
+            # SIFT can emit several orientations at the same location.
+            dx, dy = points[best.trainIdx] - points[target]
+            if dx * dx + dy * dy < 4:
+                continue
+            if best.distance < ratio_threshold * candidate.distance:
+                pairs.add(tuple(sorted((query, best.trainIdx))))
+            break
+
+    indices = np.array(sorted(pairs), dtype=np.intp).reshape(-1, 2)
+    return points[indices[:, 0]], points[indices[:, 1]]
+
+
 def map_flip_coordinates(pts: np.ndarray, width: int) -> np.ndarray:
     """Map coordinates from a horizontally flipped image back to original image space."""
     if pts is None or len(pts) == 0:

@@ -6,6 +6,7 @@ from scipy.cluster.hierarchy import fcluster, linkage
 
 from detector.sift.features import detect_and_compute
 from detector.sift.matching import match_within_image, match_flipped, filter_by_orientation
+from detector.sift.transformed import recover_transformed
 from detector.sift.verification import verify_matches_ransac
 
 
@@ -75,11 +76,13 @@ def detect_sift(
     min_inliers_flip: int = 10,
     filter_orientation: bool = True,
     orientation_tolerance: float = 20.0,
+    transformed_fallback: bool = False,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, List[np.ndarray]]:
-    """Complete SIFT copy-move detection pipeline returning a binary mask."""
-    if gray.ndim == 3:
-        gray = cv2.cvtColor(gray, cv2.COLOR_BGR2GRAY)
-    h, w = gray.shape
+    """Return a copy-move mask from a grayscale or BGR image."""
+    color = gray[..., :3] if gray.ndim == 3 and gray.shape[2] >= 3 else None
+    if color is not None:
+        gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
+    _, w = gray.shape
     flip_min_inliers = min_inliers if min_inliers_flip is None else min_inliers_flip
 
     # 1. Standard within-image pass (translation, rotation, scaling)
@@ -164,6 +167,16 @@ def detect_sift(
     if len(all_inl1) > 0:
         combined_inl1 = np.vstack(all_inl1)
         combined_inl2 = np.vstack(all_inl2)
+    elif transformed_fallback:
+        combined_inl1, combined_inl2, all_transforms = recover_transformed(
+            gray, color,
+            ratio_threshold=ratio_threshold,
+            min_dist=min_dist,
+            ransac_threshold=ransac_threshold,
+            min_inliers=min_inliers,
+            cluster_threshold=cluster_threshold,
+            min_inlier_ratio=min_inlier_ratio,
+        )
     else:
         empty = np.empty((0, 2), dtype=np.float32)
         combined_inl1, combined_inl2 = empty, empty
