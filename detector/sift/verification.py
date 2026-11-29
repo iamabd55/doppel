@@ -5,7 +5,7 @@ References:
     Amerini, I., et al. (2011). A SIFT-based forensic method for copy-move attack
     detection and transformation recovery. IEEE TIFS.
 """
-from typing import List, Tuple
+from typing import Callable, Tuple
 import cv2
 import numpy as np
 from scipy.cluster.hierarchy import fcluster, linkage
@@ -19,6 +19,7 @@ def verify_matches_ransac(
     cluster_threshold: float = 100.0,
     min_inlier_ratio: float = 0.0,
     return_info: bool = False,
+    validate: Callable[[np.ndarray, np.ndarray, np.ndarray], bool] | None = None,
 ) -> Tuple:
     """Filter candidate matches using hierarchical clustering and RANSAC affine estimation.
 
@@ -30,6 +31,7 @@ def verify_matches_ransac(
         cluster_threshold: Spatial distance threshold for agglomerative clustering.
         min_inlier_ratio: Minimum ratio of inliers / candidate matches per cluster.
         return_info: If True, returns an additional metadata dictionary.
+        validate: Optional check of the inlier points and their fitted transform.
 
     Returns:
         Tuple of (verified_pts1, verified_pts2, transforms) or
@@ -46,6 +48,17 @@ def verify_matches_ransac(
     all_pts = np.vstack([pts1, pts2])
     n_pairs = len(pts1)
     info["candidates"] = n_pairs
+
+    def accepted_inliers(src, dst, transform, inlier_mask):
+        if transform is None or inlier_mask is None:
+            return None
+        mask = inlier_mask.ravel().astype(bool)
+        count = int(mask.sum())
+        if count < min_inliers or count / len(src) < min_inlier_ratio:
+            return None
+        if validate is not None and not validate(src[mask], dst[mask], transform):
+            return None
+        return mask
 
     # 1. Spatial clustering of keypoints
     try:
@@ -81,7 +94,7 @@ def verify_matches_ransac(
     transforms = []
 
     # 3. Fit an affine transform using RANSAC for each cluster pair
-    for pair_key, group in cluster_groups.items():
+    for group in cluster_groups.values():
         n_cluster_candidates = len(group["src"])
         if n_cluster_candidates < min_inliers:
             continue
@@ -98,15 +111,11 @@ def verify_matches_ransac(
             confidence=0.99,
         )
 
-        if M is not None and inlier_mask is not None:
-            mask = inlier_mask.ravel().astype(bool)
-            n_inl = int(mask.sum())
-            cluster_ratio = n_inl / max(1, n_cluster_candidates)
-
-            if n_inl >= min_inliers and cluster_ratio >= min_inlier_ratio:
-                verified_src.append(p_src[mask])
-                verified_dst.append(p_dst[mask])
-                transforms.append(M)
+        mask = accepted_inliers(p_src, p_dst, M, inlier_mask)
+        if mask is not None:
+            verified_src.append(p_src[mask])
+            verified_dst.append(p_dst[mask])
+            transforms.append(M)
 
     # 4. Compare with global direct RANSAC
     if n_pairs >= min_inliers:
@@ -118,17 +127,11 @@ def verify_matches_ransac(
             maxIters=2000,
             confidence=0.99,
         )
-        if M_all is not None and inlier_all is not None:
-            mask_all = inlier_all.ravel().astype(bool)
-            direct_count = int(mask_all.sum())
-            direct_ratio = direct_count / max(1, n_pairs)
-
-            if direct_count >= min_inliers and direct_ratio >= min_inlier_ratio:
-                cluster_count = sum(len(s) for s in verified_src)
-                if direct_count > cluster_count:
-                    verified_src = [pts1[mask_all]]
-                    verified_dst = [pts2[mask_all]]
-                    transforms = [M_all]
+        mask_all = accepted_inliers(pts1, pts2, M_all, inlier_all)
+        if mask_all is not None and mask_all.sum() > sum(len(s) for s in verified_src):
+            verified_src = [pts1[mask_all]]
+            verified_dst = [pts2[mask_all]]
+            transforms = [M_all]
 
     if len(verified_src) == 0:
         if return_info:

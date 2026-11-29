@@ -37,6 +37,7 @@ RULES = {
 }
 DEFAULT_RULE = "F1"
 MaskId = Literal["dct", "sift", "doagan", "F1", "F2", "F3", "F4", "F5", "none"]
+ModeId = Literal["calibrated", "sensitive"]
 LOCKED_FILES = {
     CLASSICAL_CONFIG: "e338ee56b65037e349b41f3a00935806653ce533651bf5b78e883ab7a3f7c51e",
     DOAGAN_CONFIG: "563b25ef232d4ee5dd5c7d5a5774a57f894671af337bd5658792a0a2047b5e99",
@@ -53,7 +54,12 @@ class Settings:
     max_file_bytes: int = 10 * 1024 * 1024
     max_pixels: int = 2_000_000
     max_side: int = 4096
-    origins: tuple[str, ...] = ("http://localhost:3000", "http://127.0.0.1:3000")
+    origins: tuple[str, ...] = (
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:3001",
+        "http://127.0.0.1:3001",
+    )
 
     @classmethod
     def from_env(cls):
@@ -215,10 +221,12 @@ def decode_image(data, settings):
         raise AnalysisError(422, "invalid_image", "The uploaded image could not be decoded.") from exc
 
 
-def analyze_image(data, pipeline, masks, settings, request_id):
+def analyze_image(data, pipeline, masks, settings, request_id, mode="sensitive"):
     rgb = decode_image(data, settings)
     height, width = rgb.shape[:2]
-    result = pipeline.predict(rgb)
+    use_sensitive = mode == "sensitive" and hasattr(pipeline, "predict_sensitive")
+    result = pipeline.predict_sensitive(rgb) if use_sensitive else pipeline.predict(rgb)
+    cutoff = pipeline.threshold_sensitive if use_sensitive else pipeline.threshold
     outputs = result.detectors | result.fusion
     images = {}
     for name in masks:
@@ -231,7 +239,7 @@ def analyze_image(data, pipeline, masks, settings, request_id):
             dct=Decision(flagged=result.detectors["dct"].flagged),
             sift=Decision(flagged=result.detectors["sift"].flagged),
             doagan=DoaganDecision(flagged=result.detectors["doagan"].flagged,
-                                  score=result.doagan_score, cutoff=pipeline.threshold),
+                                  score=result.doagan_score, cutoff=cutoff),
         ),
         fusion={name: Decision(flagged=output.flagged) for name, output in result.fusion.items()},
         masks=images,
@@ -305,6 +313,7 @@ def create_app(settings=None, pipeline_factory=load_pipeline):
     async def analyze(
         request: Request, image: Annotated[UploadFile, File()],
         mask: Annotated[list[MaskId] | None, Query()] = None,
+        mode: Annotated[ModeId, Query()] = "sensitive",
     ):
         request_id = request.state.request_id
         requested = list(dict.fromkeys(mask if mask is not None else [DEFAULT_RULE]))
@@ -326,7 +335,7 @@ def create_app(settings=None, pipeline_factory=load_pipeline):
                     raise AnalysisError(413, "upload_too_large", "Image exceeds the file size limit.")
                 result = await anyio.to_thread.run_sync(
                     analyze_image, data, pipeline, [] if requested == ["none"] else requested,
-                    settings, request_id,
+                    settings, request_id, mode,
                 )
                 status = 200
                 dimensions = f"{result.width}x{result.height}"

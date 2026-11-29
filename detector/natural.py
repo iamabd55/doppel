@@ -46,9 +46,9 @@ def classical_parameters(config_path=None):
     return dct, sift
 
 
-def classical_masks(gray, dct_params, sift_params):
+def classical_masks(gray, dct_params, sift_params, *, sift_image=None):
     dct = detect(gray, **dct_params) > 0
-    sift = detect_sift(gray, **sift_params)[0] > 0
+    sift = detect_sift(gray if sift_image is None else sift_image, **sift_params)[0] > 0
     return dct, sift
 
 
@@ -87,23 +87,40 @@ class NaturalPipeline:
         from detector.doagan import load_model
 
         self.dct_params, self.sift_params = classical_parameters(classical_config)
+        self.sensitive_dct_params = self.dct_params | {"min_votes": 15, "min_size": 100}
+        self.sensitive_sift_params = self.sift_params | {
+            "min_inliers": 6, "ratio_threshold": 0.75, "transformed_fallback": True,
+        }
         if doagan_threshold is None:
             config = yaml.safe_load(Path(doagan_config).read_text())
             doagan_threshold = config["budgets"]["2%"]["threshold"]
+            self.threshold_sensitive = float(config["budgets"]["5%"]["threshold"])
+        else:
+            self.threshold_sensitive = float(doagan_threshold)
         self.threshold = float(doagan_threshold)
         if not 0 <= self.threshold <= np.nextafter(1.0, np.inf):
             raise ValueError("Invalid DOA-GAN area threshold")
         self.model = load_model(weights, device=device)
 
-    def predict(self, rgb):
+    def _run(self, rgb, dct_params, sift_params, doagan_threshold):
         from skimage import img_as_ubyte
         from detector.doagan import localize, preprocess, summarize
 
-        gray = cv2.cvtColor(img_as_ubyte(rgb), cv2.COLOR_RGB2GRAY)
-        dct, sift = (from_mask(mask) for mask in classical_masks(gray, self.dct_params, self.sift_params))
+        rgb8 = img_as_ubyte(rgb)
+        gray = cv2.cvtColor(rgb8, cv2.COLOR_RGB2GRAY)
+        sift_image = cv2.cvtColor(rgb8, cv2.COLOR_RGB2BGR) if sift_params.get("transformed_fallback") else gray
+        dct, sift = (
+            from_mask(mask) for mask in classical_masks(gray, dct_params, sift_params, sift_image=sift_image)
+        )
         heatmap = localize(self.model, preprocess(rgb).unsqueeze(0))[0]
         score, mask = summarize(heatmap, rgb.shape)
-        positive = score >= self.threshold
+        positive = score >= doagan_threshold
         doagan = Detection(positive, mask if positive else np.zeros_like(mask))
         detectors = {"dct": dct, "sift": sift, "doagan": doagan}
         return NaturalResult(detectors, fuse(dct, sift, doagan), score)
+
+    def predict(self, rgb):
+        return self._run(rgb, self.dct_params, self.sift_params, self.threshold)
+
+    def predict_sensitive(self, rgb):
+        return self._run(rgb, self.sensitive_dct_params, self.sensitive_sift_params, self.threshold_sensitive)
