@@ -1,6 +1,5 @@
 .venv/
 data/
-doa-gan_weights/
 results/
 __pycache__/
 .ipynb_checkpoints/
@@ -10,6 +9,3 @@ COMMIT
 *.pth
 *.h5
 *.hd5
-
-# Pinned upstream DOA-GAN checkout provisioned locally
-/doagan_clean/

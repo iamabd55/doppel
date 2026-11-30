@@ -1,7 +1,6 @@
 import Link from "next/link";
 import Motion from "../../components/Motion";
 import Brand from "../../components/Brand";
-import { Benchmarks, report } from "../../components/Guide";
 import { detectorIds, detectors, ruleIds, rules } from "../../components/model";
 export default function Methodology() {
   return (
@@ -52,14 +51,6 @@ export default function Methodology() {
           the location, so a fusion decision can flag an image even when its
           combined mask is empty.
         </p>
-        <h2>Held-out benchmark</h2>
-        <Benchmarks />
-        <p>
-          These rates describe calibrated DCT or SIFT on CASIA2. Including
-          DOA-GAN in the OR rule raised recall to 58.79% and false alarms to
-          3.66%. Calibration scores are in-sample. CoMoFoD dev scores are
-          optimistic for the classical detectors.
-        </p>
         <h2>Limits</h2>
         <p>
           Repeated structures can occur naturally. Compression, small copied
@@ -67,9 +58,6 @@ export default function Methodology() {
           result cannot establish authenticity, and edits such as splicing
           across photos fall outside the scope of this evaluation.
         </p>
-        <a className="btn outline" href={report}>
-          Full evaluation report ↗
-        </a>
       </article>
     </main>
   );

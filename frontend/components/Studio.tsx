@@ -152,7 +152,7 @@ export default function Studio() {
           );
         if (response.status === 503)
           throw new Error(
-            "The analysis service is unavailable. Try again shortly.",
+            details?.message || "The analysis service is unavailable. Try again shortly.",
           );
         throw new Error(
           details?.message ||
