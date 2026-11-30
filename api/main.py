@@ -245,7 +245,20 @@ def load_pipeline():
         if hashlib.file_digest(artifact, "sha256").hexdigest() != CLASSICAL_CONFIG_SHA256:
             raise ValueError(f"Locked file differs from the evaluation revision: {CLASSICAL_CONFIG}")
     cv2.setNumThreads(1)
-    return NaturalPipeline(connect(os.getenv("DOPPEL_D2PRL_APP", "doppel-d2prl")))
+    backend = os.getenv("DETECTOR_BACKEND", "modal")
+    if backend == "modal":
+        infer = connect(os.getenv("DOPPEL_D2PRL_APP", "doppel-d2prl"))
+    elif backend == "fake":
+        from detector.d2prl.fake import connect_fake
+
+        infer = connect_fake(
+            latency_ms=int(os.getenv("DOPPEL_FAKE_LATENCY_MS", "0")),
+            failure=os.getenv("DOPPEL_FAKE_FAILURE", "none"),
+        )
+        logger.warning("Using simulated D2PRL inference (DETECTOR_BACKEND=fake)")
+    else:
+        raise ValueError("DETECTOR_BACKEND must be modal or fake")
+    return NaturalPipeline(infer)
 
 
 def create_app(settings=None, pipeline_factory=load_pipeline):
