@@ -459,15 +459,13 @@ h2 {
 .section .intro {
   max-width: 620px;
 }
-.cards,
-.stats {
+.cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
   margin-top: 32px;
 }
-.cards article,
-.stats > div {
+.cards article {
   border-radius: 22px;
   background: var(--surface);
   padding: 28px;
@@ -494,21 +492,10 @@ h3 {
   margin: 28px 0 9px;
 }
 .cards p,
-.stats p,
 .controls p,
 .method p,
 .summary p {
   color: var(--muted);
-}
-.stats {
-  margin-bottom: 26px;
-}
-.stats strong {
-  font:
-    600 clamp(30px, 4vw, 50px)/1.3 ui-monospace,
-    monospace;
-  letter-spacing: -0.06em;
-  color: #49179e;
 }
 .banner {
   margin: 0 auto 48px;
@@ -802,12 +789,6 @@ legend {
   padding: 10px 7px;
   border-bottom: 1px solid var(--border);
 }
-.method .stats strong {
-  font-size: 29px;
-}
-.method .stats > div {
-  padding: 17px;
-}
 @media (max-width: 960px) {
   .workgrid {
     display: flex;
@@ -907,18 +888,12 @@ legend {
   .framehead {
     font-size: 10px;
   }
-  .cards,
-  .stats {
+  .cards {
     grid-template-columns: 1fr;
     gap: 10px;
   }
   .cards article {
     padding: 22px;
-  }
-  .stats > div {
-    display: flex;
-    align-items: center;
-    gap: 20px;
   }
   .section {
     padding: 55px 18px;

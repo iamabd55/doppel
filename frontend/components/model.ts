@@ -14,10 +14,10 @@ export const detectors = {
     text: "Pairs distinctive points to find repeated details, even after rotation or resizing.",
     color: "#f43f5e",
   },
-  doagan: {
-    name: "DOA-GAN",
+  d2prl: {
+    name: "D2PRL",
     title: "Learned localization",
-    text: "Uses a pretrained neural network to estimate where content may have been copied.",
+    text: "Uses a neural network to match repeated image patches across scales.",
     color: "#3b82f6",
   },
 };
@@ -27,8 +27,8 @@ export const rules = {
   F3: ["Any detector", "At least one of the three detectors flags the image."],
   F4: ["Majority vote", "At least two detectors agree."],
   F5: [
-    "Classical + DOA-GAN",
-    "DOA-GAN and at least one classical detector agree.",
+    "Classical + D2PRL",
+    "D2PRL and at least one classical detector agree.",
   ],
 };
 export type Detector = keyof typeof detectors;
@@ -43,7 +43,7 @@ export interface Analysis {
   request_id: string;
   pipeline_version: string;
   detectors: Record<Detector, { flagged: boolean }> & {
-    doagan: { score: number; cutoff: number };
+    d2prl: { mask_area_fraction: number };
   };
   fusion: Record<Rule, { flagged: boolean }>;
   masks: Record<Layer, { data_base64: string }>;

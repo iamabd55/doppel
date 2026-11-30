@@ -100,12 +100,10 @@ export default function Results({
             </div>
           ))}
           <details>
-            <summary>DOA-GAN mask area score</summary>
+            <summary>D2PRL mask coverage</summary>
             <p>
-              {(result.detectors.doagan.score * 100).toFixed(2)}% of the output
-              passed the pixel cutoff. The decision threshold is{" "}
-              {(result.detectors.doagan.cutoff * 100).toFixed(2)}% coverage.
-              This measures area, rather than confidence.
+              D2PRL highlighted {(result.detectors.d2prl.mask_area_fraction * 100).toFixed(2)}%
+              of the image.
             </p>
           </details>
           <fieldset>

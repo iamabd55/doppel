@@ -1,6 +1,5 @@
 description: Calibrated knobs for DCT and SIFT classical detectors. Selected on CASIA2
-  calibration split, seed=0, FAR budget 2%. Frozen after generation. See natural_protocol.md
-  Section 2.
+  calibration split, seed=0, FAR budget 2%. Frozen after generation.
 dct:
   min_votes: 25
   min_size: 100

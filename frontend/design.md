@@ -80,7 +80,7 @@ Overlays sit on user photos, so they must **not** be brand purple (it would blen
 | **Fusion result (default view)** | `#FFB020` amber | solid 2 px | "Highlighted region (selected rule)" |
 | DCT | `#14B8A6` teal | dashed | "DCT: similar blocks" |
 | SIFT | `#F43F5E` rose | dotted | "SIFT: matched features" |
-| DOA-GAN | `#3B82F6` blue | dash-dot | "DOA-GAN: estimated duplicate area" |
+| D2PRL | `#3B82F6` blue | dash-dot | "D2PRL: estimated duplicate area" |
 
 Default overlay opacity **55%**, adjustable 0–100% via slider. Always draw a 1–2 px outline around mask regions so thin regions stay visible at any opacity.
 
@@ -207,7 +207,7 @@ Small `primary-100` pill with `primary-700` 12 px text above section headings ("
 
 Pill, 28 px high, icon (16 px) + text. Variants per §3.3. Never color-only. Use `role="status"` where it updates live.
 
-### 7.8 Detector card (DCT · SIFT · DOA-GAN)
+### 7.8 Detector card (DCT · SIFT · D2PRL)
 
 Row-card on `surface`, radius 20:
 
@@ -216,28 +216,15 @@ Row-card on `surface`, radius 20:
             Compares overlapping image blocks to find similar patches.
             [ View mask ]  (toggle chip, becomes "Viewing" when active)
 ```
-Selecting **View mask** swaps the overlay in the viewer and highlights the card with a 2 px `primary-600` border. DOA-GAN additionally shows **Mask area score** in mono type under an "Advanced" disclosure with the helper text "How much of the model's output passed its pixel cutoff. Not a probability that the photo was forged."
+Selecting **View mask** swaps the overlay in the viewer and highlights the card with a 2 px `primary-600` border. D2PRL also shows **Mask coverage**, the share of the image highlighted by its mask.
 
 ### 7.9 Fusion selector
 
-Segmented list (radio group) of five rules, each with the label from the brief (**DCT or SIFT · Default**, **DCT and SIFT**, **Any detector**, **Majority vote**, **Classical + DOA-GAN**). Below it, a card showing: rule decision badge, one-sentence plain-language logic, and a mini truth strip ("DCT ✓  SIFT ✗  DOA-GAN ✗ → Flagged"). Changing the rule instantly swaps decision + mask with a 150 ms crossfade.
+Segmented list (radio group) of five rules, each with the label from the brief (**DCT or SIFT · Default**, **DCT and SIFT**, **Any detector**, **Majority vote**, **Classical + D2PRL**). Below it, a card showing: rule decision badge, one-sentence plain-language logic, and a mini truth strip ("DCT ✓  SIFT ✗  D2PRL ✗ → Flagged"). Changing the rule instantly swaps decision + mask with a 150 ms crossfade.
 
 ### 7.10 Summary card
 
 Top of the results panel. Contains: headline (Possible copy-move detected / No copy-move detected / Flagged with no visible highlight), status badge, one sentence from the brief copy, and the active rule chip ("Rule: DCT or SIFT · Default"). Amber left accent bar (4 px) when flagged, neutral when not. Never a big red banner or a percentage.
-
-### 7.11 Stat tile (About page)
-
-`surface` card with large mono number and caption, like the "10,000+ Students Managed" stack in the reference:
-
-| Number | Caption |
-|---|---|
-| 7,564 | CASIA2 held-out images tested |
-| 57.03% | Forged images detected (DCT or SIFT) |
-| 1.98% | Authentic images flagged (DCT or SIFT) |
-| 58.79% / 3.66% | Recall / false-alarm rate when DOA-GAN is added |
-
-Add a short note: "These are benchmark results, not a guarantee for any single photo."
 
 ### 7.12 Step card
 
@@ -253,9 +240,9 @@ Numbered purple circle (`primary-100` bg, `primary-700` number), title, descript
 |---|---|---|---|
 | 1 | **Hero container**: floating nav, centered H1, subline, two buttons, showcase image, floating cards, twin-arc background | Smart School Management hero | H1: "Spot the **duplicates** hiding in a photo." (Fraunces italic on *duplicates*). Sub: "Doppel checks images for copy-move editing and shows you the evidence." **Upload card replaces the "Download App" buttons as the primary action** (see wireframe) |
 | 2 | **How it works** (centered title + 3 step cards) | "Everything You Need…" grid | Upload → Analyze → Review the highlighted regions |
-| 3 | **Detectors grid** (2×2 tiles around a tinted image tile) | Feature grid with the central phone tile | DCT, SIFT, DOA-GAN cards + a tinted center tile showing a mask overlay example. Link: "Explore detectors →" |
+| 3 | **Detectors grid** (2×2 tiles around a tinted image tile) | Feature grid with the central phone tile | DCT, SIFT, D2PRL cards + a tinted center tile showing a mask overlay example. Link: "Explore detectors →" |
 | 4 | **Split feature: results preview** (large screenshot left, tag + title + 2 numbered points right) | "Monitor Student Results with Ease" | Tag "Results". Points: **See the evidence** (overlay + legend) · **Compare rules** (five fusion rules) |
-| 5 | **Why it works this way** (text left, stat tile stack + image right) | "Empowering Schools…" with stats | Benchmark stat tiles from §7.11 and a "Read the methodology" button |
+| 5 | **Why it works this way** (text left, stat tile stack + image right) | "Empowering Schools…" with stats | A "Read the methodology" button |
 | 6 | **Limits & honesty** (replaces testimonials) | Testimonial carousel | 3 cards: "A flag is a lead, not proof", "Missed duplications are still possible", "Other edits aren't covered". *Do not invent testimonials or user counts.* |
 | 7 | **CTA banner** (purple gradient, cropped screenshot) | "Trusted Schools & Students in One Place" | "Check an image now." with **Analyze image** (white button) and **Methodology** (outline) |
 | 8 | **Footer** (black, 4 columns + giant wordmark) | Scholaro footer | Columns: Product (Analyze, Detectors, Fusion rules), Resources (Methodology, Evaluation report, Limits), Project (University DIP lab project, contact). Giant "Doppel" at the bottom |
@@ -305,7 +292,7 @@ Desktop (≥1024 px): two columns inside a 1440 px container.
 │  ( Original | Overlay )  opacity ──●──   │  Detectors                    │
 │  ( − + Fit 100% ⛶ )                      │   DCT      [Flagged]  View    │
 │                                          │   SIFT     [Not flagged] View │
-│                                          │   DOA-GAN  [Flagged]  View    │
+│                                          │   D2PRL  [Flagged]  View    │
 │                                          ├───────────────────────────────┤
 │                                          │  Fusion rules (radio list)    │
 │                                          │  Selected rule: decision +    │
@@ -319,7 +306,7 @@ Desktop (≥1024 px): two columns inside a 1440 px container.
 
 ### 8.4 About / Methodology
 
-Single-column article (max 760 px) with a sticky table of contents on desktop. Sections: *What is copy-move forgery?* (with a small before/after illustration using the twin motif) · *How the detectors work together* (three detector cards + fusion rules table) · *What a highlighted region means* · *Benchmark results* (stat tiles) · *Limits of this tool* · link button **Full evaluation report**. Same tinted tag pills and soft cards as the landing page.
+Single-column article (max 760 px) with a sticky table of contents on desktop. Sections: *What is copy-move forgery?* (with a small before/after illustration using the twin motif) · *How the detectors work together* (three detector cards + fusion rules table) · *What a highlighted region means* · *Limits of this tool*. Same tinted tag pills and soft cards as the landing page.
 
 ---
 
@@ -425,7 +412,7 @@ theme: {
 | Keep the photo the largest element on results screens | Let decorative lavender gradients leak into the viewer area |
 | Use amber/neutral statuses with text labels | Use red/green "fake vs. real" styling |
 | Reuse the offset-twin motif sparingly and consistently | Add random 3D spheres, stock phone mockups or fake testimonials |
-| Show real benchmark numbers with context | Show the DOA-GAN score as a "% chance of forgery" |
+| Show real benchmark numbers with context | Show the D2PRL score as a "% chance of forgery" |
 | Keep the upload action above the fold on desktop | Hide the primary action below the showcase |
 
 ---

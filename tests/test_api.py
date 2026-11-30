@@ -3,6 +3,7 @@ import base64
 from contextlib import asynccontextmanager
 from io import BytesIO
 from threading import Event
+from types import SimpleNamespace
 
 import anyio
 from httpx import ASGITransport, AsyncClient
@@ -11,7 +12,8 @@ import numpy as np
 from PIL import Image
 
 from api.main import DETECTORS, RULES, Settings, create_app
-from detector.natural import Detection, NaturalResult
+from detector.d2prl import D2PRLUnavailable, connect, detect_mask
+from detector.natural import Detection, PipelineResult
 
 
 @pytest.fixture
@@ -27,13 +29,11 @@ async def api_client(app):
 
 
 class StubPipeline:
-    threshold = 0.065703125
-
     def predict(self, rgb):
         mask = np.zeros(rgb.shape[:2], dtype=bool)
         mask[0, 0] = True
         detection = Detection(True, mask)
-        return NaturalResult(dict.fromkeys(DETECTORS, detection), dict.fromkeys(RULES, detection), 0.25)
+        return PipelineResult(dict.fromkeys(DETECTORS, detection), dict.fromkeys(RULES, detection))
 
 
 def image_bytes(format="PNG", size=(7, 5), *, orientation=None):
@@ -64,7 +64,7 @@ async def test_contract():
         assert set(body["detectors"]) == set(DETECTORS)
         assert set(body["fusion"]) == set(RULES)
         assert set(body["masks"]) == {"F1"}
-        assert body["detectors"]["doagan"]["cutoff"] == StubPipeline.threshold
+        assert body["detectors"]["d2prl"]["mask_area_fraction"] == pytest.approx(1 / 35)
         with Image.open(BytesIO(base64.b64decode(body["masks"]["F1"]["data_base64"]))) as mask:
             assert (mask.format, mask.mode, mask.size) == ("PNG", "L", (7, 5))
             assert set(np.unique(np.asarray(mask))) == {0, 255}
@@ -138,3 +138,43 @@ async def test_busy_while_health_remains_available():
             release.set()
             result = await first
         assert result.status_code == 200
+
+
+@pytest.mark.anyio
+async def test_d2prl_error_does_not_report_a_clean_result():
+    class UnavailablePipeline:
+        def predict(self, rgb):
+            raise D2PRLUnavailable("worker disconnected")
+
+    async with api_client(create_app(pipeline_factory=UnavailablePipeline)) as client:
+        response = await upload(client)
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "d2prl_unavailable"
+
+
+@pytest.mark.anyio
+async def test_d2prl_queue_timeout_cancels_call_and_releases_slot(monkeypatch):
+    import modal
+
+    cancelled = []
+
+    def get(*, timeout):
+        assert timeout == 120
+        raise TimeoutError
+
+    call = SimpleNamespace(get=get, cancel=lambda: cancelled.append(True))
+    method = SimpleNamespace(spawn=lambda samples: call)
+    worker = SimpleNamespace(hydrate=lambda: lambda: SimpleNamespace(infer=method))
+    monkeypatch.setattr(modal.Cls, "from_name", lambda *args: worker)
+
+    class TimedOutPipeline:
+        def predict(self, rgb):
+            return detect_mask(infer, rgb)
+
+    infer = connect("test-app")
+    async with api_client(create_app(pipeline_factory=TimedOutPipeline)) as client:
+        for _ in range(2):
+            response = await upload(client)
+            assert response.status_code == 503
+            assert response.json()["error"]["code"] == "d2prl_timeout"
+    assert len(cancelled) == 2

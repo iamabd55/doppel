@@ -1,4 +1,4 @@
-"""HTTP interface for Doppel's locked natural-image pipeline."""
+"""HTTP interface for Doppel's natural-image pipeline."""
 
 import asyncio
 import base64
@@ -23,30 +23,24 @@ from pydantic import BaseModel
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 
-from detector.natural import CLASSICAL_CONFIG, DOAGAN_CONFIG, ROOT, NaturalPipeline
+from detector.d2prl import D2PRLTimeout, D2PRLUnavailable, connect
+from detector.natural import CLASSICAL_CONFIG, NaturalPipeline
 
 logger = logging.getLogger("uvicorn.error")
 FORMATS = ("JPEG", "PNG", "WEBP")
-DETECTORS = ("dct", "sift", "doagan")
+DETECTORS = ("dct", "sift", "d2prl")
 RULES = {
     "F1": "DCT OR SIFT",
     "F2": "DCT AND SIFT",
-    "F3": "DCT OR SIFT OR DOA-GAN",
+    "F3": "DCT OR SIFT OR D2PRL",
     "F4": "At least two of the three detectors",
-    "F5": "(DCT OR SIFT) AND DOA-GAN",
+    "F5": "(DCT OR SIFT) AND D2PRL",
 }
 DEFAULT_RULE = "F1"
-MaskId = Literal["dct", "sift", "doagan", "F1", "F2", "F3", "F4", "F5", "none"]
+MaskId = Literal["dct", "sift", "d2prl", "F1", "F2", "F3", "F4", "F5", "none"]
 ModeId = Literal["calibrated", "sensitive"]
-LOCKED_FILES = {
-    CLASSICAL_CONFIG: "e338ee56b65037e349b41f3a00935806653ce533651bf5b78e883ab7a3f7c51e",
-    DOAGAN_CONFIG: "563b25ef232d4ee5dd5c7d5a5774a57f894671af337bd5658792a0a2047b5e99",
-    ROOT / "doa-gan_weights/single_channel.pkl": "ffa14ea9a47c9779d9a013a150521247b3006ed5dddee900d18b4bc420f0edb5",
-    ROOT / "doagan_clean/models.py": "4eb5d5033fe6bb07ec02d6941ad384b7e78387d4ea90cae3168d9c1503938a6c",
-}
-PIPELINE_VERSION = "natural-v1-" + hashlib.sha256(
-    "".join(LOCKED_FILES.values()).encode("ascii")
-).hexdigest()[:12]
+CLASSICAL_CONFIG_SHA256 = "fc76ce77a2f795d46c4f35b90573d8c43caa3cb688e12f28a072ba85f18cf920"
+PIPELINE_VERSION = "natural-d2prl-v1"
 
 
 @dataclass(frozen=True)
@@ -82,15 +76,14 @@ class Decision(BaseModel):
     flagged: bool
 
 
-class DoaganDecision(Decision):
-    score: float
-    cutoff: float
+class D2PRLDecision(Decision):
+    mask_area_fraction: float
 
 
 class DetectorDecisions(BaseModel):
     dct: Decision
     sift: Decision
-    doagan: DoaganDecision
+    d2prl: D2PRLDecision
 
 
 class Mask(BaseModel):
@@ -226,7 +219,7 @@ def analyze_image(data, pipeline, masks, settings, request_id, mode="sensitive")
     height, width = rgb.shape[:2]
     use_sensitive = mode == "sensitive" and hasattr(pipeline, "predict_sensitive")
     result = pipeline.predict_sensitive(rgb) if use_sensitive else pipeline.predict(rgb)
-    cutoff = pipeline.threshold_sensitive if use_sensitive else pipeline.threshold
+    d2prl = result.detectors["d2prl"]
     outputs = result.detectors | result.fusion
     images = {}
     for name in masks:
@@ -238,8 +231,7 @@ def analyze_image(data, pipeline, masks, settings, request_id, mode="sensitive")
         detectors=DetectorDecisions(
             dct=Decision(flagged=result.detectors["dct"].flagged),
             sift=Decision(flagged=result.detectors["sift"].flagged),
-            doagan=DoaganDecision(flagged=result.detectors["doagan"].flagged,
-                                  score=result.doagan_score, cutoff=cutoff),
+            d2prl=D2PRLDecision(flagged=d2prl.flagged, mask_area_fraction=float(d2prl.mask.mean())),
         ),
         fusion={name: Decision(flagged=output.flagged) for name, output in result.fusion.items()},
         masks=images,
@@ -248,15 +240,12 @@ def analyze_image(data, pipeline, masks, settings, request_id, mode="sensitive")
 
 def load_pipeline():
     import cv2
-    import torch
 
-    for path, expected in LOCKED_FILES.items():
-        with path.open("rb") as artifact:
-            if hashlib.file_digest(artifact, "sha256").hexdigest() != expected:
-                raise ValueError(f"Locked file differs from the evaluation revision: {path}")
+    with CLASSICAL_CONFIG.open("rb") as artifact:
+        if hashlib.file_digest(artifact, "sha256").hexdigest() != CLASSICAL_CONFIG_SHA256:
+            raise ValueError(f"Locked file differs from the evaluation revision: {CLASSICAL_CONFIG}")
     cv2.setNumThreads(1)
-    torch.set_num_threads(4)
-    return NaturalPipeline()
+    return NaturalPipeline(connect(os.getenv("DOPPEL_D2PRL_APP", "doppel-d2prl")))
 
 
 def create_app(settings=None, pipeline_factory=load_pipeline):
@@ -343,6 +332,16 @@ def create_app(settings=None, pipeline_factory=load_pipeline):
             except AnalysisError as exc:
                 status = exc.status
                 return error_response(request_id, status, exc.code, str(exc))
+            except D2PRLTimeout:
+                status = 503
+                return error_response(
+                    request_id, status, "d2prl_timeout",
+                    "D2PRL did not finish within two minutes. Try again shortly.",
+                )
+            except D2PRLUnavailable:
+                status = 503
+                logger.exception("D2PRL unavailable request_id=%s", request_id)
+                return error_response(request_id, status, "d2prl_unavailable", "The D2PRL detector is unavailable. Try again.")
             except Exception:
                 logger.exception("Analysis failed request_id=%s", request_id)
                 return error_response(request_id, 500, "analysis_failed", "Image analysis failed.")

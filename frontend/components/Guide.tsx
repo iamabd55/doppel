@@ -11,8 +11,6 @@ import Link from "next/link";
 import Comparison from "./Comparison";
 import { detectors, detectorIds } from "./model";
 
-export const report =
-  "https://github.com/iamabd55/doppel/blob/78790dd/docs/natural_results.md";
 export function SampleFrame() {
   return (
     <figure className="showcase">
@@ -42,22 +40,6 @@ export function SampleFrame() {
     </figure>
   );
 }
-export function Benchmarks() {
-  return (
-    <div className="stats">
-      {[
-        ["7,564", "Held-out CASIA2 photos"],
-        ["57.03%", "Forged photos flagged"],
-        ["1.98%", "Authentic photos flagged"],
-      ].map(([n, label]) => (
-        <div key={n}>
-          <strong>{n}</strong>
-          <p>{label}</p>
-        </div>
-      ))}
-    </div>
-  );
-}
 export function Guide() {
   return (
     <>
@@ -79,7 +61,7 @@ export function Guide() {
               [
                 ScanSearch,
                 "Run three detectors",
-                "DCT, SIFT and DOA-GAN each look for signs of duplication.",
+                "DCT, SIFT and D2PRL each look for signs of duplication.",
               ],
               [
                 Focus,
@@ -169,7 +151,6 @@ export function Guide() {
           <a href="#upload">Analyze</a>
           <a href="#detectors">Detectors</a>
           <Link href="/methodology">Methodology</Link>
-          <a href={report}>Evaluation report ↗</a>
         </nav>
       </footer>
     </>
