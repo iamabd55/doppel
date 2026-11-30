@@ -80,10 +80,12 @@ All job endpoints check the session cookie. A job ID alone never grants access. 
 
 ## Phase 0: Baseline
 
-- [ ] GitHub Actions: install from `uv.lock` and `package-lock.json`
-- [ ] Run existing Python tests, frontend type check, production build
-- [ ] Add a parity test: run the detector on a few sample images (one forged, one authentic) and pin decisions, F1 to F5 masks, dimensions, orientation
-- [ ] Add `DETECTOR_BACKEND=fake` with configurable latency and failure injection
+- [x] Add a [GitHub Actions workflow](.github/workflows/ci.yml) that installs locked Python and frontend dependencies and runs pytest, TypeScript, and the Next.js build.
+- [x] Run the isolated baseline Python suite and frontend type check. All 33 baseline tests passed.
+- [x] Verify a local Next.js production build with webpack.
+- [x] Confirm both jobs passed in [GitHub Actions](https://github.com/iamabd55/doppel/actions/runs/46372089806) for the Phase 0 implementation commit `d49e9eb`. CI installed from both lockfiles, ran pytest and TypeScript, and built the frontend with webpack.
+- [x] Add [parity tests](tests/test_pipeline_baseline.py) for synthetic forged and authentic images in both analysis modes. The tests pin detector decisions, F1 to F5 masks, dimensions, and EXIF orientation through the synchronous API with real DCT and SIFT and a fixed D2PRL response.
+- [x] Add [`DETECTOR_BACKEND=fake`](detector/d2prl/fake.py) with configurable D2PRL latency and simulated timeout, unavailability, and malformed masks. [Backend tests](tests/test_fake_detector.py)
 
 **Done when:** CI is green and the parity test pins current outputs.
 
