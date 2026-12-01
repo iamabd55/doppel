@@ -14,7 +14,7 @@ def connect_fake(*, latency_ms: int, failure: str):
     if failure not in {"none", "timeout", "unavailable", "malformed_mask"}:
         raise ValueError("DOPPEL_FAKE_FAILURE must be none, timeout, unavailable, or malformed_mask")
 
-    def infer(samples):
+    def infer(samples, *, call_id=None, save_call_id=None, timeout=None):
         if latency_ms:
             sleep(latency_ms / 1000)
         if failure == "timeout":

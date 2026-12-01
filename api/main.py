@@ -279,8 +279,14 @@ def create_app(settings=None, pipeline_factory=load_pipeline):
     app.add_middleware(RequestBoundary, max_body_bytes=settings.max_file_bytes + 64 * 1024)
     app.add_middleware(
         CORSMiddleware, allow_origins=list(settings.origins), allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type"], expose_headers=["X-Request-ID", "Retry-After"],
+        allow_headers=["Content-Type", "Idempotency-Key"],
+        allow_credentials=True,
+        expose_headers=["X-Request-ID", "Retry-After"],
     )
+
+    from api.jobs import create_jobs_router
+
+    app.include_router(create_jobs_router(settings))
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, exc):

@@ -16,8 +16,11 @@ dependencies = [
 
 [dependency-groups]
 api = [
+    "alembic>=1.15,<2",
+    "celery>=5.4,<6",
     "fastapi>=0.165.0",
     "pillow>=13.0.0",
+    "psycopg[binary]>=3.2,<4",
     "python-multipart>=0.0.34",
     "uvicorn>=0.54.0",
 ]

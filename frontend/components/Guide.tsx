@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import Comparison from "./Comparison";
+import { BenchmarkSummary } from "./Benchmarks";
 import { detectors, detectorIds } from "./model";
 
 export function SampleFrame() {
@@ -44,7 +45,7 @@ export function Guide() {
   return (
     <>
       <section className="section" id="how">
-        <div data-reveal>
+        <div>
           <span className="tag">How it works</span>
           <h2>
             From photo to <em>evidence.</em>
@@ -56,21 +57,21 @@ export function Guide() {
               [
                 ImagePlus,
                 "Upload a photo",
-                "Choose a natural image, or start with our edited sample.",
+                "Choose an unedited photo or try the free edited sample. No signup is needed.",
               ],
               [
                 ScanSearch,
                 "Run three detectors",
-                "DCT, SIFT and D2PRL each look for signs of duplication.",
+                "The detectors compare blocks, keypoints, and image patches.",
               ],
               [
                 Focus,
                 "Inspect the regions",
-                "Switch overlays and compare how the fusion rules interpret the evidence.",
+                "Use Strict to require agreement or Sensitive to see flags from any detector. Check the highlighted regions.",
               ],
             ] as const
           ).map(([Icon, title, copy], i) => (
-            <article data-reveal key={title}>
+            <article key={title}>
               <div className="cardicons">
                 <Icon />
                 <small>Step {i + 1}</small>
@@ -82,39 +83,43 @@ export function Guide() {
         </div>
       </section>
       <section className="section tinted" id="detectors">
-        <div data-reveal>
+        <div>
           <span className="tag">Detectors</span>
           <h2>
             Three ways to find <em>a copy.</em>
           </h2>
         </div>
-        <div className="cards">
+        <div className="cards detector-cards">
           {detectorIds.map((id, i) => {
             const Icon = [Grid2X2, Focus, ScanLine][i];
             return (
-              <article data-reveal key={id}>
+              <article key={id}>
                 <div className="cardicons">
                   <Icon />
                   <small>{detectors[id].name}</small>
                 </div>
                 <h3>{detectors[id].title}</h3>
+                <p className="detector-full-name">{detectors[id].fullName}</p>
                 <p>{detectors[id].text}</p>
               </article>
             );
           })}
         </div>
+        <p className="section-action"><Link className="btn outline" href="/methodology">Learn more about the detectors</Link></p>
       </section>
       <Comparison />
+      <BenchmarkSummary />
       <section className="section" id="limits">
-        <div data-reveal>
+        <div>
           <span className="tag">Limits</span>
           <h2>Reading a result in context.</h2>
+          <p>A flag is a lead for a human to check, not a verdict.</p>
         </div>
         <div className="cards">
           {[
             [
               "Natural repetition",
-              "Windows, foliage and patterned surfaces can produce convincing matches.",
+              "The lattice on the original left tower in the launch example triggered a false alarm. Repeating patterns can look like copied regions.",
             ],
             [
               "Missed copies",
@@ -125,14 +130,31 @@ export function Guide() {
               "Doppel looks for copying within one photo. Composites from different photos require other methods.",
             ],
           ].map(([title, description]) => (
-            <article key={title} data-reveal>
+            <article key={title}>
               <h3>{title}</h3>
               <p>{description}</p>
             </article>
           ))}
         </div>
       </section>
-      <section className="banner" data-reveal>
+      <section className="section tinted text-section" id="privacy">
+        <h2>Privacy</h2>
+        <p>Queued analysis stores your photo and result so you can reopen it in the same browser session. Cleanup removes them after the job expires, normally 24 hours after it finishes. The result shows its expiry time.</p>
+        <p>Uploads are used to run the inspection and display the result. When real D2PRL is enabled, Modal receives a decoded copy for inference. The direct analysis endpoint processes uploads without keeping a job history.</p>
+      </section>
+      <section className="section text-section" id="faq">
+        <h2>Frequently asked questions</h2>
+        {[
+          ["Which files can I upload?", "JPEG, PNG, and single-frame WebP."],
+          ["What does a flag mean?", "A detector found a pattern consistent with copying inside the same photo. Review the marked area before drawing a conclusion."],
+          ["Why can a clean photo be flagged?", "Naturally repeated objects and textures can look like copies to a detector."],
+          ["Why can a JPEG be missed?", "JPEG compression can change the details detectors use to match copied regions."],
+          ["How large can my photo be?", "By default, up to 10 MiB, 2 million pixels in total, and 4,096 pixels on the longest side. A 1920 × 1080 photo exceeds the default pixel cap. Resize it below 2 million pixels before uploading."],
+        ].map(([question, answer]) => (
+          <details key={question}><summary>{question}</summary><p>{answer}</p></details>
+        ))}
+      </section>
+      <section className="banner">
         <div>
           <Flag size={26} />
           <h2>Take a closer look.</h2>
@@ -142,14 +164,17 @@ export function Guide() {
           </p>
         </div>
         <a className="btn white" href="#upload">
-          Analyze an image <ArrowUpRight size={17} />
+          Analyze image <ArrowUpRight size={17} />
         </a>
       </section>
-      <footer data-reveal>
+      <footer>
         <img className="word" src="/assets/doppel-dark.svg" width="237" height="88" alt="Doppel" />
         <nav aria-label="Footer">
-          <a href="#upload">Analyze</a>
+          <a href="#upload">Analyze image</a>
+          <a href="#how">How it works</a>
           <a href="#detectors">Detectors</a>
+          <a href="#privacy">Privacy</a>
+          <a href="https://github.com/iamabd55">GitHub</a>
           <Link href="/methodology">Methodology</Link>
         </nav>
       </footer>

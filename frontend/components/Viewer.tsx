@@ -137,7 +137,7 @@ export default function Viewer({
   return (
     <div className="viewer" ref={wrapper}>
       <div className="framehead">
-        <span>{photo.file.name}</span>
+        <span>{photo.file?.name || "Restored analysis"}</span>
         <span>
           {result.width} × {result.height}
         </span>
@@ -145,7 +145,6 @@ export default function Viewer({
       <div
         ref={stage}
         className="stage"
-        data-lenis-prevent
         tabIndex={0}
         aria-label="Image viewer. Plus and minus zoom, zero fits, O toggles overlay."
         onKeyDown={(e) => {

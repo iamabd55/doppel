@@ -1,15 +1,14 @@
 import Link from "next/link";
-import Motion from "../../components/Motion";
 import Brand from "../../components/Brand";
+import { BenchmarkDetails } from "../../components/Benchmarks";
 import { detectorIds, detectors, ruleIds, rules } from "../../components/model";
 export default function Methodology() {
   return (
     <main id="main" className="method">
-      <Motion />
       <nav className="subnav">
         <Brand />
         <Link className="btn primary" href="/#upload">
-          Analyze an image ↗
+          Analyze image ↗
         </Link>
       </nav>
       <article>
@@ -26,7 +25,7 @@ export default function Methodology() {
         <h2>How the detectors work together</h2>
         {detectorIds.map((id) => (
           <p key={id}>
-            <b>{detectors[id].name}.</b> {detectors[id].text}
+            <b>{detectors[id].fullName} ({detectors[id].name}).</b> {detectors[id].text}
           </p>
         ))}
         <table>
@@ -51,6 +50,10 @@ export default function Methodology() {
           the location, so a fusion decision can flag an image even when its
           combined mask is empty.
         </p>
+        <BenchmarkDetails />
+        <h2>Credits</h2>
+        <p>D2PRL is based on <a href="https://arxiv.org/abs/2404.17310">Image Copy-Move Forgery Detection via Deep PatchMatch and Pairwise Ranking Learning</a> by Yuanman Li, Yingjie He, Changsheng Chen, Li Dong, Bin Li, Jiantao Zhou, and Xia Li. <a href="https://github.com/byc33/D2PRL/tree/a4314b614ea3186b4fac98e9e96939e37f275fc5">Upstream implementation</a>. <strong>TODO</strong> Confirm the code and checkpoint license with the authors.</p>
+        <p>Dataset credits: <a href="https://doi.org/10.1109/ChinaSIP.2013.6625374">CASIA2 by Dong, Wang, and Tan</a> and <a href="https://www.vcl.fer.hr/comofod/index.html">CoMoFoD by Tralić, Župančić, Grgić, and Grgić</a>.</p>
         <h2>Limits</h2>
         <p>
           Repeated structures can occur naturally. Compression, small copied
