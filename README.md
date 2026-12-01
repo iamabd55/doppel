@@ -1,16 +1,59 @@
-# Doppel
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="frontend/public/assets/doppel-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="frontend/public/assets/doppel.svg" />
+    <img src="frontend/public/assets/doppel.svg" alt="Doppel" width="260" />
+  </picture>
+</p>
 
-Doppel detects and localizes copy-move forgery in natural images. The pipeline runs DCT and SIFT locally and D2PRL on Modal. FastAPI exposes their decisions, masks, and five fusion rules to Next.js.
+<p align="center">
+  <a href="https://arxiv.org/html/2404.17310v1"><img src="https://img.shields.io/badge/Paper-D2PRL%20(arXiv%3A2404.17310)-b31b1b?style=flat-square&logo=arxiv&logoColor=white" alt="D2PRL Research Paper" /></a>
+  <a href="https://github.com/byc33/D2PRL"><img src="https://img.shields.io/badge/Model%20Weights-byc33%2FD2PRL-181717?style=flat-square&logo=github" alt="D2PRL Repository and Weights" /></a>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776ab?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+" />
+  <img src="https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs" alt="Next.js 16" />
+  <img src="https://img.shields.io/badge/Queue-Postgres%20%2B%20RabbitMQ%20%2B%20Celery-4169e1?style=flat-square" alt="Postgres + RabbitMQ + Celery" />
+</p>
 
-## Release baseline
+**Doppel** is an image copy-move forgery detection and localization service that fuses **DCT**, **SIFT**, and **D2PRL** (GPU inference on Modal). A FastAPI backend backed by **PostgreSQL**, **RabbitMQ**, and **Celery** accepts uploads asynchronously and serves binary localization masks and five fusion rules to a **Next.js** inspection workspace.
 
-Tag `d2prl-hybrid-baseline` captures the synchronous pipeline before the queued-job migration. Each FastAPI process accepts one active analysis. An overlapping analysis receives HTTP 503 with code `busy` and `Retry-After: 1`. A D2PRL wait exceeding 120 seconds triggers a cancellation attempt and an explicit timeout response. [Implementation roadmap](PLAN.md)
+---
 
-The default viewer rule F1 flags an image if DCT or SIFT flags it. Select **F3 (any detector)** to include a D2PRL-only finding. F2 requires both classical detectors, F4 requires at least two of the three detectors, and F5 requires D2PRL plus at least one classical detector.
+## Detection pipeline & fusion
+
+Each uploaded image is EXIF-oriented, composited onto white if it contains an alpha channel, and analyzed by three complementary detectors:
+
+| Detector | Method | Execution |
+|---|---|---|
+| **DCT** | Overlapping block matching in frequency space | Local CPU |
+| **SIFT** | Keypoint matching with geometric verification (rotation, scaling, shear, reflection) | Local CPU |
+| **D2PRL** | Learned patch-matching neural network ([paper](https://arxiv.org/html/2404.17310v1), [weights](https://github.com/byc33/D2PRL)) | Modal GPU (or `DETECTOR_BACKEND=fake` locally/CI) |
+
+Detector outputs are combined into five selectable fusion rules:
+
+| Rule | Definition |
+|---|---|
+| **F1** *(default)* | `DCT OR SIFT` — either classical detector flags the image |
+| **F2** | `DCT AND SIFT` — both classical detectors agree |
+| **F3** | `DCT OR SIFT OR D2PRL` — any of the three detectors flags the image |
+| **F4** | Majority vote — at least two of the three detectors agree |
+| **F5** | `(DCT OR SIFT) AND D2PRL` — D2PRL plus at least one classical detector |
+
+---
+
+## Durable job architecture
+
+Instead of holding a single-request lock during GPU inference, Doppel separates **accepting** an image from **analyzing** it:
+
+1. **Upload & Admission (`POST /api/v1/jobs`):** Streams the upload to a temporary file, validates format (`JPEG`, `PNG`, `WEBP`) and pixel/dimension limits with Pillow, computes a `request_hash`, enforces `Idempotency-Key` and per-session (`429`) / global (`503`) quotas under a PostgreSQL advisory lock, writes the `queued` job row, and publishes the job ID to RabbitMQ.
+2. **Execution (`jobs/worker.py`):** A Celery worker (prefetch 1, `acks_late=True`) atomically claims the `queued` row with a 10-minute lease, runs DCT + SIFT + D2PRL + fusion, writes the result JSON with `fsync`, and marks the job `succeeded` (or retries transient Modal errors within the job deadline).
+3. **Recovery (`jobs/maintenance.py`):** A periodic sweeper republishes jobs whose broker publish was missed, re-queues or marks `worker_lost` when a worker lease expires, and deletes expired job files and rows after the 24-hour retention window.
+4. **Frontend Recovery (`frontend/`):** Stores the active job ID in `localStorage` with an `HttpOnly` session cookie (`doppel_session`), restoring progress (`Uploading…` → `Queued…` → `Analyzing…` → `Complete`), preview image, expiry timestamp, and mask overlay across page refreshes.
+
+---
 
 ## Detector benchmarks
 
-These historical spot checks measure individual detectors. CoMoFoD contributed ten forged/original pairs for each of translation, rotation, scaling, distortion, and combination. It is a development dataset because the classical detectors were tuned on it. The CASIA2 sample contains 20 copy-move images and 20 authentic images from the test split. Counts below show forged images correctly flagged and authentic images falsely flagged.
+Historical spot checks measuring individual detectors (classical settings tuned on CoMoFoD; CASIA2 sample of 20 copy-move and 20 authentic images from the test split):
 
 | Sample | Detector | Forged flagged (recall) | Authentic flagged (false alarm rate) |
 |---|---|---:|---:|
@@ -23,66 +66,95 @@ These historical spot checks measure individual detectors. CoMoFoD contributed t
 | CASIA2 | SIFT | 14/20 (70%) | 3/20 (15%) |
 | CASIA2 | D2PRL | 16/20 (80%) | 2/20 (10%) |
 
-On mixed CoMoFoD forgeries, mean mask intersection-over-union was 0.444 for SIFT and 0.727 for D2PRL. D2PRL localized more of the marked region on average and also flagged more authentic images. The translation rows describe a subset of the same 100 CoMoFoD images. These small samples do not establish production accuracy or measure the five fusion rules. The original per-image benchmark outputs and one-off evaluation scripts were removed during repository cleanup.
+On mixed CoMoFoD forgeries, mean mask IoU was `0.444` for SIFT and `0.727` for D2PRL. These spot checks do not establish production accuracy or evaluate the five fusion rules.
+
+---
 
 ## Repository layout
 
-- `api/` serves uploads and returns detector decisions, fusion decisions, and PNG masks.
-- `detector/dct/`, `detector/sift/`, and `detector/d2prl/` contain the three detectors. `detector/natural.py` runs the shared pipeline and fusion.
-- `configs/` contains the classical detector settings.
-- `scripts/` contains reusable dataset and classical evaluation tools.
-- `frontend/` contains the Next.js interface.
-
-## FastAPI backend for Next.js
-
-The natural-image API runs locally without a database and returns all five fusion decisions. F1 (DCT OR SIFT) is the default display rule. The default sensitive mode uses an additional SIFT pass for transformed copies that the grayscale pass misses. Use `mode=calibrated` to use the locked DCT and SIFT settings from the earlier evaluation.
-
-From the repository root, install the API dependencies and authenticate the Modal CLI. Deploy the D2PRL worker using the volume containing `/pretrain.pth`. The default volume is `d2prl-weights`. Set `D2PRL_MODAL_VOLUME` before deployment if you used another name.
-
-```bash
-uv sync --locked --group api
-.venv/bin/modal setup
-.venv/bin/modal deploy detector/d2prl/modal_worker.py
-.venv/bin/python -m uvicorn api.main:app --host 127.0.0.1 --port 8000 --workers 1
+```text
+api/            FastAPI app, validation, sync & queued job endpoints
+detector/       DCT, SIFT, D2PRL (Modal + fake backend), and fusion pipeline
+jobs/           PostgreSQL store, Celery/polling worker, lease/expiry sweeper
+alembic/        Database schema migrations (sessions, jobs)
+configs/        Locked classical detector configuration and SHA-256 checksum
+frontend/       Next.js 16 workspace, mask overlay viewer, job polling & recovery
+scripts/        Dataset manifest, classical evaluation, and load test scripts
+tests/          Unit, baseline parity, and Postgres job pipeline tests
+compose.yaml    Multi-service Docker Compose stack
 ```
 
-The worker loads the checkpoint once per GPU container. Analysis uploads are decoded and sent as an RGB PNG to the authenticated Modal worker, and the backend receives the resulting binary mask. To connect FastAPI to a differently named deployment, set `DOPPEL_D2PRL_APP`.
+---
 
-The server verifies the classical configuration and looks up the Modal worker during startup. A failed load leaves `/readyz` unavailable and prints the cause in the server log. Visit `http://127.0.0.1:8000/docs` for the typed API contract.
+## Quickstart (Docker Compose)
 
-```bash
-curl -fsS http://127.0.0.1:8000/readyz
-curl -fsS http://127.0.0.1:8000/api/v1/capabilities
-curl -fsS -F 'image=@photo.jpg' 'http://127.0.0.1:8000/api/v1/analyze?mask=F1&mask=d2prl'
-```
-
-For Next.js, send a `FormData` field named `image` and let the browser set the multipart header. Decode `masks[rule].data_base64` as a PNG and render it over the oriented image using the dimensions in the response. Use `mask=none` for decisions alone. JPEG, PNG, and single-frame WebP are supported. Images with transparency are composited on white. The default limits are 10 MiB per file, two million pixels, and 4,096 pixels on the longest side. Configure `DOPPEL_CORS_ORIGINS` as a comma-separated allowlist and the image limits with `DOPPEL_MAX_FILE_BYTES`, `DOPPEL_MAX_PIXELS`, and `DOPPEL_MAX_SIDE`. The default allowlist contains the localhost Next.js origins on port 3000. Direct analysis responses are not cached and the direct endpoint keeps no upload history.
-
-Run `.venv/bin/python -m pytest -q` to check the API contract, fusion decisions and masks, and classical detectors.
-
-## Next.js frontend
-
-Start the FastAPI server as above. In a second terminal with Node.js 24, run:
-
-```bash
-cd frontend
-npm ci
-npm run dev
-```
-
-Open http://localhost:3000 to upload a photo or try the edited sample. The browser sends the image to FastAPI only when you select **Analyze image**. The viewer keeps the photo and returned masks in memory. Switching layers or fusion rules uses the same response.
-
-For deployment, set `NEXT_PUBLIC_API_ORIGIN` to the browser-accessible HTTPS API origin before `npm run build`, allow the frontend origin in `DOPPEL_CORS_ORIGINS`, and serve the built frontend with `npm start`. The sample is adapted from SpaceX’s public-domain [DSCOVR launch photo](https://www.flickr.com/photos/spacexphotos/16511594820/). The second tower was copied for this example. The annotated example uses the actual DCT and SIFT masks and matched SIFT points from the default detector settings. Both detectors flagged the supplied PNG and JPEG in a local check.
-
-## Docker Compose quickstart (queued jobs)
-
-Run the full stack (PostgreSQL, RabbitMQ, Alembic migrations, FastAPI, Celery worker, sweeper, and Next.js frontend) with Docker Compose:
+Run PostgreSQL, RabbitMQ, Alembic migrations, FastAPI, Celery worker, sweeper, and Next.js together:
 
 ```bash
 cp .env.example .env
 docker compose up --build
 ```
 
-Open `http://localhost:3000`. By default `.env.example` uses `DETECTOR_BACKEND=fake` so you can test the full job queue without Modal GPU credentials. Set `DETECTOR_BACKEND=modal` and provide `MODAL_TOKEN_ID` / `MODAL_TOKEN_SECRET` in `.env` for real D2PRL inference. Only the `worker` service receives Modal credentials, and only `frontend` is exposed on port 3000 (proxying `/api/v1/*` internally to `api:8000` so session cookies share one origin).
+Open **`http://localhost:3000`**.
 
-Queued analysis stores the uploaded photo and its result for access from the same browser session. The default retention is 24 hours after the job finishes. The sweeper deletes expired files and job records. With Modal enabled, the worker sends a decoded copy to Modal for D2PRL inference.
+- `.env.example` defaults to `DETECTOR_BACKEND=fake` so you can run the full queue without Modal GPU credentials.
+- For real GPU inference, deploy the Modal worker and set `DETECTOR_BACKEND=modal`, `MODAL_TOKEN_ID`, and `MODAL_TOKEN_SECRET` in `.env` (credentials are passed only to the `worker` service).
+- Only `frontend` (`3000`) is exposed externally; Next.js proxies `/api/v1/*` internally to `api:8000` so session cookies share one origin.
+
+---
+
+## Local development & Modal setup
+
+```bash
+# 1. Install Python dependencies
+uv sync --locked --group api --group dev
+
+# 2. (Optional) Deploy the D2PRL Modal worker using the volume containing /pretrain.pth
+.venv/bin/modal setup
+.venv/bin/modal deploy detector/d2prl/modal_worker.py
+
+# 3. Run the API locally (set DETECTOR_BACKEND=fake if not using Modal)
+.venv/bin/python -m uvicorn api.main:app --host 127.0.0.1 --port 8000 --workers 1
+
+# 4. Run the Next.js frontend (Node.js 24)
+cd frontend && npm ci && npm run dev
+```
+
+---
+
+## API endpoints
+
+All `/api/v1/jobs/*` endpoints are scoped to the caller's `doppel_session` cookie (wrong or missing session returns `404`).
+
+| Method & Path | Purpose |
+|---|---|
+| `POST /api/v1/jobs` | Upload image (`mask`, `mode`, `Idempotency-Key`); returns `202` with `job_id` and `status_url` |
+| `GET /api/v1/jobs/{id}` | Job status, timestamps, `failure_code`, `failure_detail`, `expires_at` |
+| `GET /api/v1/jobs/{id}/result` | Full analysis JSON (`detectors`, `fusion`, base64 PNG `masks`) when `succeeded` |
+| `GET /api/v1/jobs/{id}/preview` | Authorized original image preview for session recovery |
+| `GET /api/v1/stats` | Queue depth, active jobs, p50/p95 stage timings, and failure counts |
+| `GET /healthz`, `GET /readyz` | Liveness and readiness probes |
+| `GET /api/v1/capabilities` | Supported formats, file/pixel limits, detectors, and fusion rules |
+
+Default image limits: **10 MiB** file size, **2,000,000** pixels, **4,096 px** longest side (`DOPPEL_MAX_FILE_BYTES`, `DOPPEL_MAX_PIXELS`, `DOPPEL_MAX_SIDE`).
+
+---
+
+## Testing
+
+```bash
+# Unit & baseline parity tests
+uv run pytest -v
+
+# Postgres job integration tests
+DATABASE_URL=postgresql://doppel:doppel@127.0.0.1:5432/doppel uv run pytest tests/test_jobs.py -v
+
+# Load test against a running stack
+uv run python scripts/load_test.py --url http://localhost:3000 --count 50 --overload 70
+
+# Frontend typecheck & production build
+npm --prefix frontend run typecheck
+npx --prefix frontend next build --webpack
+```
+
+The sample photo is adapted from SpaceX's public-domain [DSCOVR launch photo](https://www.flickr.com/photos/spacexphotos/16511594820/) with a duplicated tower for illustration.
