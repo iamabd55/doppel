@@ -25,10 +25,12 @@ export default function Results({
   result,
   photo,
   reset,
+  expiresAt,
 }: {
   result: Analysis;
   photo: Photo;
   reset: () => void;
+  expiresAt?: string | null;
 }) {
   const [rule, setRule] = useState<Rule>(result.default_rule),
     [layer, setLayer] = useState<Layer>(result.default_rule);
@@ -79,6 +81,7 @@ export default function Results({
           </p>
           <small>
             {rule} · {rules[rule][0]}
+            {expiresAt ? ` · Expires ${new Date(expiresAt).toLocaleString()}` : ""}
           </small>
         </section>
         <Viewer photo={photo} result={result} layer={layer} onEmpty={onEmpty} />

@@ -245,7 +245,20 @@ def load_pipeline():
         if hashlib.file_digest(artifact, "sha256").hexdigest() != CLASSICAL_CONFIG_SHA256:
             raise ValueError(f"Locked file differs from the evaluation revision: {CLASSICAL_CONFIG}")
     cv2.setNumThreads(1)
-    return NaturalPipeline(connect(os.getenv("DOPPEL_D2PRL_APP", "doppel-d2prl")))
+    backend = os.getenv("DETECTOR_BACKEND", "modal")
+    if backend == "modal":
+        infer = connect(os.getenv("DOPPEL_D2PRL_APP", "doppel-d2prl"))
+    elif backend == "fake":
+        from detector.d2prl.fake import connect_fake
+
+        infer = connect_fake(
+            latency_ms=int(os.getenv("DOPPEL_FAKE_LATENCY_MS", "0")),
+            failure=os.getenv("DOPPEL_FAKE_FAILURE", "none"),
+        )
+        logger.warning("Using simulated D2PRL inference (DETECTOR_BACKEND=fake)")
+    else:
+        raise ValueError("DETECTOR_BACKEND must be modal or fake")
+    return NaturalPipeline(infer)
 
 
 def create_app(settings=None, pipeline_factory=load_pipeline):
@@ -266,8 +279,14 @@ def create_app(settings=None, pipeline_factory=load_pipeline):
     app.add_middleware(RequestBoundary, max_body_bytes=settings.max_file_bytes + 64 * 1024)
     app.add_middleware(
         CORSMiddleware, allow_origins=list(settings.origins), allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type"], expose_headers=["X-Request-ID", "Retry-After"],
+        allow_headers=["Content-Type", "Idempotency-Key"],
+        allow_credentials=True,
+        expose_headers=["X-Request-ID", "Retry-After"],
     )
+
+    from api.jobs import create_jobs_router
+
+    app.include_router(create_jobs_router(settings))
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, exc):

@@ -56,7 +56,7 @@ curl -fsS http://127.0.0.1:8000/api/v1/capabilities
 curl -fsS -F 'image=@photo.jpg' 'http://127.0.0.1:8000/api/v1/analyze?mask=F1&mask=d2prl'
 ```
 
-For Next.js, send a `FormData` field named `image` and let the browser set the multipart header. Decode `masks[rule].data_base64` as a PNG and render it over the oriented image using the dimensions in the response. Use `mask=none` for decisions alone. JPEG, PNG, and single-frame WebP are supported. Images with transparency are composited on white. The default limits are 10 MiB per file, two million pixels, and 4,096 pixels on the longest side. Configure `DOPPEL_CORS_ORIGINS` as a comma-separated allowlist and the image limits with `DOPPEL_MAX_FILE_BYTES`, `DOPPEL_MAX_PIXELS`, and `DOPPEL_MAX_SIDE`. The default allowlist contains the localhost Next.js origins on port 3000. Analysis responses are not cached and the backend keeps no upload history.
+For Next.js, send a `FormData` field named `image` and let the browser set the multipart header. Decode `masks[rule].data_base64` as a PNG and render it over the oriented image using the dimensions in the response. Use `mask=none` for decisions alone. JPEG, PNG, and single-frame WebP are supported. Images with transparency are composited on white. The default limits are 10 MiB per file, two million pixels, and 4,096 pixels on the longest side. Configure `DOPPEL_CORS_ORIGINS` as a comma-separated allowlist and the image limits with `DOPPEL_MAX_FILE_BYTES`, `DOPPEL_MAX_PIXELS`, and `DOPPEL_MAX_SIDE`. The default allowlist contains the localhost Next.js origins on port 3000. Direct analysis responses are not cached and the direct endpoint keeps no upload history.
 
 Run `.venv/bin/python -m pytest -q` to check the API contract, fusion decisions and masks, and classical detectors.
 
@@ -72,4 +72,17 @@ npm run dev
 
 Open http://localhost:3000 to upload a photo or try the edited sample. The browser sends the image to FastAPI only when you select **Analyze image**. The viewer keeps the photo and returned masks in memory. Switching layers or fusion rules uses the same response.
 
-For deployment, set `NEXT_PUBLIC_API_ORIGIN` to the browser-accessible HTTPS API origin before `npm run build`, allow the frontend origin in `DOPPEL_CORS_ORIGINS`, and serve the built frontend with `npm start`. The sample is adapted from SpaceX’s public-domain [DSCOVR launch photo](https://www.flickr.com/photos/spacexphotos/16511594820/). The second tower was copied for this example.
+For deployment, set `NEXT_PUBLIC_API_ORIGIN` to the browser-accessible HTTPS API origin before `npm run build`, allow the frontend origin in `DOPPEL_CORS_ORIGINS`, and serve the built frontend with `npm start`. The sample is adapted from SpaceX’s public-domain [DSCOVR launch photo](https://www.flickr.com/photos/spacexphotos/16511594820/). The second tower was copied for this example. The annotated example uses the actual DCT and SIFT masks and matched SIFT points from the default detector settings. Both detectors flagged the supplied PNG and JPEG in a local check.
+
+## Docker Compose quickstart (queued jobs)
+
+Run the full stack (PostgreSQL, RabbitMQ, Alembic migrations, FastAPI, Celery worker, sweeper, and Next.js frontend) with Docker Compose:
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+Open `http://localhost:3000`. By default `.env.example` uses `DETECTOR_BACKEND=fake` so you can test the full job queue without Modal GPU credentials. Set `DETECTOR_BACKEND=modal` and provide `MODAL_TOKEN_ID` / `MODAL_TOKEN_SECRET` in `.env` for real D2PRL inference. Only the `worker` service receives Modal credentials, and only `frontend` is exposed on port 3000 (proxying `/api/v1/*` internally to `api:8000` so session cookies share one origin).
+
+Queued analysis stores the uploaded photo and its result for access from the same browser session. The default retention is 24 hours after the job finishes. The sweeper deletes expired files and job records. With Modal enabled, the worker sends a decoded copy to Modal for D2PRL inference.

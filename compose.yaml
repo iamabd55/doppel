@@ -1,0 +1,157 @@
+networks:
+  doppel_net:
+    driver: bridge
+
+volumes:
+  pg_data:
+  rabbitmq_data:
+  job_data:
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-doppel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-doppel}
+      POSTGRES_DB: ${POSTGRES_DB:-doppel}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - doppel_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-doppel} -d ${POSTGRES_DB:-doppel}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-guest}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+      - ./docker/rabbitmq.conf:/etc/rabbitmq/conf.d/20-doppel.conf:ro
+    networks:
+      - doppel_net
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-doppel}:${POSTGRES_PASSWORD:-doppel}@postgres:5432/${POSTGRES_DB:-doppel}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - doppel_net
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-doppel}:${POSTGRES_PASSWORD:-doppel}@postgres:5432/${POSTGRES_DB:-doppel}
+      CELERY_BROKER_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASS:-guest}@rabbitmq:5672//
+      DOPPEL_STORAGE_DIR: /data/jobs
+      DOPPEL_JOB_DISPATCH: ${DOPPEL_JOB_DISPATCH:-celery}
+      DOPPEL_ENABLE_SYNC: ${DOPPEL_ENABLE_SYNC:-true}
+      DETECTOR_BACKEND: ${DETECTOR_BACKEND:-modal}
+      DOPPEL_FAKE_LATENCY_MS: ${DOPPEL_FAKE_LATENCY_MS:-0}
+      DOPPEL_FAKE_FAILURE: ${DOPPEL_FAKE_FAILURE:-none}
+    volumes:
+      - job_data:/data/jobs
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - doppel_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    command: ["celery", "-A", "jobs.worker.celery_app", "worker", "--loglevel=info", "--concurrency=1", "-Q", "analysis"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-doppel}:${POSTGRES_PASSWORD:-doppel}@postgres:5432/${POSTGRES_DB:-doppel}
+      CELERY_BROKER_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASS:-guest}@rabbitmq:5672//
+      DOPPEL_STORAGE_DIR: /data/jobs
+      DETECTOR_BACKEND: ${DETECTOR_BACKEND:-modal}
+      DOPPEL_D2PRL_APP: ${DOPPEL_D2PRL_APP:-doppel-d2prl}
+      DOPPEL_FAKE_LATENCY_MS: ${DOPPEL_FAKE_LATENCY_MS:-0}
+      DOPPEL_FAKE_FAILURE: ${DOPPEL_FAKE_FAILURE:-none}
+      MODAL_TOKEN_ID: ${MODAL_TOKEN_ID:-}
+      MODAL_TOKEN_SECRET: ${MODAL_TOKEN_SECRET:-}
+    volumes:
+      - job_data:/data/jobs
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - doppel_net
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A jobs.worker.celery_app inspect ping -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  sweeper:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    command: ["python", "-m", "jobs.worker", "sweep"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-doppel}:${POSTGRES_PASSWORD:-doppel}@postgres:5432/${POSTGRES_DB:-doppel}
+      CELERY_BROKER_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASS:-guest}@rabbitmq:5672//
+      DOPPEL_STORAGE_DIR: /data/jobs
+      DOPPEL_JOB_DISPATCH: ${DOPPEL_JOB_DISPATCH:-celery}
+    volumes:
+      - job_data:/data/jobs
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - doppel_net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_USE_JOBS: "true"
+        DOPPEL_INTERNAL_API_ORIGIN: http://api:8000
+    restart: unless-stopped
+    environment:
+      DOPPEL_INTERNAL_API_ORIGIN: http://api:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - doppel_net

@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import Motion from "./Motion";
 import {
   ArrowUpRight,
   Upload,
@@ -22,9 +21,18 @@ import {
   Limits,
   defaults,
   origin,
+  useJobs,
   detectorIds,
   ruleIds,
 } from "./model";
+import {
+  clearActiveJob,
+  JobStatus,
+  loadActiveJob,
+  loadJobPreview,
+  saveActiveJob,
+  watchJob,
+} from "./jobs";
 
 function formatList(limits: Limits) {
   return limits.formats.map((f) => (f === "JPEG" ? "JPG" : f)).join(", ");
@@ -43,14 +51,32 @@ export default function Studio() {
   const [limits, setLimits] = useState(defaults),
     [menu, setMenu] = useState(false),
     [drag, setDrag] = useState(false);
+  const [activeSection, setActiveSection] = useState("home");
   const [photo, setPhoto] = useState<Photo | null>(null),
     [result, setResult] = useState<Analysis | null>(null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [reading, setReading] = useState(false);
+    [reading, setReading] = useState(false),
+    [jobStage, setJobStage] = useState(""),
+    [expiresAt, setExpiresAt] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null),
     generation = useRef(0),
-    request = useRef<AbortController | null>(null);
+    request = useRef<AbortController | null>(null),
+    idempotencyKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (result) return;
+    const sections = Array.from(document.querySelectorAll<HTMLElement>(".studio #home, .studio section[id]"));
+    const observer = new IntersectionObserver((entries) => {
+      const current = entries.find((entry) => entry.isIntersecting)?.target.id;
+      if (!current) return;
+      setActiveSection(current);
+      const hash = current === "home" ? "" : `#${current}`;
+      if (location.hash === "#upload" && current === "home" && window.scrollY > 8) return;
+      if (location.hash !== hash) history.replaceState(history.state, "", location.pathname + location.search + hash);
+    }, { rootMargin: "-20% 0px -75% 0px" });
+    sections.forEach((section) => observer.observe(section));
+    return () => observer.disconnect();
+  }, [result]);
   useEffect(() => {
     const abort = new AbortController();
     fetch(origin + "/api/v1/capabilities", { signal: abort.signal })
@@ -58,6 +84,49 @@ export default function Studio() {
         if (r.ok) setLimits(await r.json());
       })
       .catch(() => {});
+
+    if (useJobs) {
+      const savedId = loadActiveJob();
+      if (savedId) {
+        const restoreAbort = new AbortController();
+        request.current = restoreAbort;
+        setBusy(true);
+        setJobStage("Restoring…");
+        void (async () => {
+          try {
+            const [preview, analysis] = await Promise.all([
+              loadJobPreview(savedId, restoreAbort.signal),
+              watchJob(savedId, restoreAbort.signal, (status: JobStatus) => {
+                if (status.expires_at) setExpiresAt(status.expires_at);
+                setJobStage(
+                  status.status === "succeeded"
+                    ? "Complete"
+                    : status.status === "running"
+                      ? "Analyzing…"
+                      : "Queued…",
+                );
+              }),
+            ]);
+            if (!restoreAbort.signal.aborted) {
+              setPhoto(preview);
+              setResult(analysis);
+            }
+          } catch (e) {
+            if (!restoreAbort.signal.aborted) {
+              clearActiveJob();
+              setError(
+                e instanceof Error ? e.message : "Could not restore previous analysis.",
+              );
+            }
+          } finally {
+            if (request.current === restoreAbort) request.current = null;
+            setBusy(false);
+            setJobStage("");
+          }
+        })();
+      }
+    }
+
     return () => {
       abort.abort();
       request.current?.abort();
@@ -72,10 +141,14 @@ export default function Studio() {
   );
   function clear() {
     generation.current++;
+    idempotencyKey.current = null;
+    clearActiveJob();
     setPhoto(null);
     setResult(null);
     setReading(false);
     setError("");
+    setJobStage("");
+    setExpiresAt(null);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
   async function select(load: () => Promise<File>) {
@@ -109,9 +182,10 @@ export default function Studio() {
         img.naturalWidth * img.naturalHeight > limits.max_pixels
       )
         throw new Error(
-          "This image is too large. Limits: " + limitText(limits) + ".",
+          `This image is ${img.naturalWidth} × ${img.naturalHeight} pixels. Resize it to fit the ${limits.max_pixels.toLocaleString("en-US")}-pixel total limit and ${limits.max_side.toLocaleString("en-US")}-pixel longest side.`,
         );
       if (version === generation.current) {
+        idempotencyKey.current = crypto.randomUUID();
         setPhoto({
           file,
           url,
@@ -129,7 +203,7 @@ export default function Studio() {
     }
   }
   async function analyze() {
-    if (!photo || request.current) return;
+    if (!photo?.file || request.current) return;
     const abort = new AbortController();
     request.current = abort;
     setBusy(true);
@@ -139,9 +213,20 @@ export default function Studio() {
       body.append("image", photo.file);
       const query = new URLSearchParams();
       [...detectorIds, ...ruleIds].forEach((id) => query.append("mask", id));
-      const response = await fetch(origin + "/api/v1/analyze?" + query, {
+      if (useJobs) setJobStage("Uploading…");
+      const endpoint = useJobs ? "/api/v1/jobs?" : "/api/v1/analyze?";
+      if (useJobs && !idempotencyKey.current) {
+        idempotencyKey.current = crypto.randomUUID();
+      }
+      const headers: Record<string, string> = {};
+      if (useJobs && idempotencyKey.current) {
+        headers["Idempotency-Key"] = idempotencyKey.current;
+      }
+      const response = await fetch(origin + endpoint + query, {
         method: "POST",
         body,
+        headers,
+        credentials: useJobs ? "same-origin" : "omit",
         signal: abort.signal,
       });
       if (!response.ok) {
@@ -159,7 +244,24 @@ export default function Studio() {
             "Analysis failed. Try again or choose another image.",
         );
       }
-      setResult(await response.json());
+      if (useJobs) {
+        const job = await response.json();
+        saveActiveJob(job.job_id);
+        setJobStage("Queued…");
+        const analysis = await watchJob(job.job_id, abort.signal, (status) => {
+          if (status.expires_at) setExpiresAt(status.expires_at);
+          setJobStage(
+            status.status === "succeeded"
+              ? "Complete"
+              : status.status === "running"
+                ? "Analyzing…"
+                : "Queued…",
+          );
+        });
+        setResult(analysis);
+      } else {
+        setResult(await response.json());
+      }
       window.scrollTo({ top: 0, behavior: "instant" });
     } catch (e) {
       if (!abort.signal.aborted)
@@ -173,22 +275,22 @@ export default function Studio() {
     } finally {
       request.current = null;
       setBusy(false);
+      setJobStage("");
     }
   }
   if (photo && result)
-    return <Results photo={photo} result={result} reset={clear} />;
+    return <Results photo={photo} result={result} reset={clear} expiresAt={expiresAt} />;
   return (
     <main id="main" className="studio">
-      <Motion />
       <nav className="topnav" aria-label="Main">
         <Brand />
         <div
           className={"navlinks " + (menu ? "open" : "")}
           onClick={() => setMenu(false)}
         >
-          <a href="#home">Home</a>
-          <a href="#how">How it works</a>
-          <a href="#detectors">Detectors</a>
+          <a href="#home" aria-current={activeSection === "home" ? "location" : undefined}>Home</a>
+          <a href="#how" aria-current={activeSection === "how" ? "location" : undefined}>How it works</a>
+          <a href="#detectors" aria-current={activeSection === "detectors" ? "location" : undefined}>Detectors</a>
           <Link href="/methodology">Methodology</Link>
         </div>
         <a
@@ -210,20 +312,19 @@ export default function Studio() {
       <div className="heropanel" id="home">
         <div className="arc arc-left" aria-hidden="true" />
         <div className="arc arc-right" aria-hidden="true" />
-        <header className="headline" data-reveal>
+        <header className="headline">
           <h1>
             Spot the <em>duplicates</em>
             <br className="desktop" />{" "}
             hiding in a photo.
           </h1>
           <p>
-            Doppel checks photos for copy-move editing and shows you
-            <br className="desktop" /> where to look closer.
+            Three detectors check for copy-move edits. See where they flag
+            <br className="desktop" /> a region and when they agree.
           </p>
         </header>
         <div
           id="upload"
-          data-reveal
           className={
             "upload " + (drag ? "drag " : "") + (error ? "invalid" : "")
           }
@@ -258,13 +359,13 @@ export default function Studio() {
           />
           {photo ? (
             <>
-              <div className={"fileline " + (busy ? "scanning" : "")}>
+              <div className="fileline">
                 <img src={photo.url} alt="Selected photo" />
                 <div>
-                  <b>{photo.file.name}</b>
+                  <b>{photo.file?.name || "Restored analysis"}</b>
                   <p>
-                    {photo.width} × {photo.height} ·{" "}
-                    {(photo.file.size / 1024).toFixed(0)} KiB
+                    {photo.width} × {photo.height}
+                    {photo.file ? ` · ${(photo.file.size / 1024).toFixed(0)} KiB` : ""}
                   </p>
                 </div>
               </div>
@@ -274,7 +375,7 @@ export default function Studio() {
                   disabled={busy}
                   onClick={analyze}
                 >
-                  {busy ? <LoaderCircle className="spin" /> : <ScanLine />}
+                  {busy ? <LoaderCircle /> : <ScanLine />}
                   {busy ? "Analyzing…" : error ? "Try again" : "Analyze image"}
                 </button>
                 <button disabled={busy} onClick={() => input.current?.click()}>
@@ -292,10 +393,11 @@ export default function Studio() {
                   <Upload size={22} />
                 </span>
                 <strong>
-                  {drag ? "Release to upload" : "Drop an image here"}
+                  <span className="pointer-upload">{drag ? "Release to upload" : "Drop an image here"}</span>
+                  <span className="touch-upload">Tap to choose a photo</span>
                 </strong>
                 <span className="limits">
-                  {formatList(limits)} · {limitText(limits)}
+                  {formatList(limits)} · up to {(limits.max_file_bytes / 1048576).toLocaleString("en-US")} MiB
                 </span>
               </button>
               <div className="actions">
@@ -323,13 +425,14 @@ export default function Studio() {
                   <ImageIcon size={17} /> Try a sample
                 </button>
               </div>
+              <p className="limits upload-help"><a href="#faq">File limits</a></p>
             </>
           )}
           <div role="status">
             {reading
               ? "Opening image…"
               : busy
-                ? "Checking for duplicated regions…"
+                ? (jobStage || "Checking for duplicated regions…")
                 : ""}
           </div>
           {error && (
@@ -339,7 +442,7 @@ export default function Studio() {
             </div>
           )}
         </div>
-        <div className="hero-frame" data-reveal>
+        <div className="hero-frame">
           <div className="floatcard left" aria-hidden="true">
             <Layers size={20} />
             <span>

@@ -1,33 +1,42 @@
 "use client";
 import { useState } from "react";
+
+const views = {
+  Original: ["/assets/launch-original.jpg", "Original launch photo with one tower to the right of the rocket"],
+  Edited: ["/assets/launch-study.png", "Edited photo with a second tower to the right of the rocket"],
+  "Detector result": ["/assets/launch-detector-result.webp", "Detector regions in violet and SIFT match lines in gold on the launch photo"],
+} as const;
+
 export default function Comparison() {
-  const [edited, setEdited] = useState(true);
+  const [view, setView] = useState<keyof typeof views>("Detector result");
+  const [source, description] = views[view];
   return (
-    <section className="comparison" data-reveal>
-      <div className="compareframe">
-        <img
-          src={
-            edited ? "/assets/launch-study.png" : "/assets/launch-original.jpg"
-          }
-          width="640"
-          height="427"
-          alt={
-            edited
-              ? "Edited launch photo showing a second tower beside the right tower"
-              : "Original launch photo with a single tower to the right of the rocket"
-          }
-        />
-        <div role="group" aria-label="Compare the example photos">
-          <button aria-pressed={!edited} onClick={() => setEdited(false)}>
-            Original
-          </button>
-          <button aria-pressed={edited} onClick={() => setEdited(true)}>
-            Edited sample
-          </button>
+    <section className="comparison" id="example">
+      <figure className="comparison-figure">
+        <div className="compare-switch" role="group" aria-label="Compare the example photos">
+          {(Object.keys(views) as Array<keyof typeof views>).map((option) => (
+            <button key={option} type="button" aria-pressed={view === option} onClick={() => setView(option)}>
+              {option}
+            </button>
+          ))}
         </div>
-      </div>
+        <div className="compareframe">
+          <img src={source} width="640" height="427" alt={description} />
+          {view !== "Original" && <i className="box copy comparison-copy" aria-hidden="true" />}
+        </div>
+        <figcaption>
+          <ul className="example-legend">
+            <li><span className="key-copy" /> Known copied tower</li>
+            <li><span className="key-region" /> DCT or SIFT region</li>
+            <li><span className="key-match" /> SIFT match</li>
+          </ul>
+          {view === "Detector result" && (
+            <p><strong>Left tower: natural repetition, not an edit.</strong> DCT and SIFT flagged the photo. Their regions cover much of the copied tower on the right and miss its dark lower section.</p>
+          )}
+        </figcaption>
+      </figure>
       <div>
-        <span className="tag">Reading the evidence</span>
+        <span className="tag">What a flag looks like</span>
         <h2>
           One tower, <em>twice.</em>
         </h2>
@@ -37,10 +46,10 @@ export default function Comparison() {
         </p>
         <h3>Why the file format matters</h3>
         <p>
-          DCT and SIFT both flag the lossless sample. Saving the same edit as a JPEG
-          changes enough detail that both miss it.{" "}
-          <a href="/assets/launch-study.jpg" download className="underline">Download the missed JPEG</a>
-          {" "}to compare the two results.
+          DCT, SIFT, and D2PRL all flagged both the PNG and the JPEG version
+          of this sample. JPEG compression can still weaken matches on other
+          photos. <a href="/assets/launch-study.jpg" download className="underline">Download the JPEG sample</a>.
+          {" "}<strong>TODO</strong> Measure miss rates across a set of compressed photos.
         </p>
       </div>
     </section>

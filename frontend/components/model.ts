@@ -1,22 +1,26 @@
-export const origin = (
+export const useJobs = process.env.NEXT_PUBLIC_USE_JOBS === "true";
+export const origin = useJobs ? "" : (
   process.env.NEXT_PUBLIC_API_ORIGIN || "http://127.0.0.1:8000"
 ).replace(/\/$/, "");
 export const detectors = {
   dct: {
     name: "DCT",
+    fullName: "Discrete Cosine Transform",
     title: "Block matching",
     text: "Compares overlapping blocks to find patches with similar textures.",
     color: "#14b8a6",
   },
   sift: {
     name: "SIFT",
+    fullName: "Scale-Invariant Feature Transform",
     title: "Feature matching",
     text: "Pairs distinctive points to find repeated details, even after rotation or resizing.",
     color: "#f43f5e",
   },
   d2prl: {
     name: "D2PRL",
-    title: "Learned localization",
+    fullName: "Deep PatchMatch and Pairwise Ranking Learning",
+    title: "Learned matching",
     text: "Uses a neural network to match repeated image patches across scales.",
     color: "#3b82f6",
   },
@@ -24,8 +28,8 @@ export const detectors = {
 export const rules = {
   F1: ["DCT or SIFT", "Either classical detector flags the image."],
   F2: ["DCT and SIFT", "Both classical detectors must flag the image."],
-  F3: ["Any detector", "At least one of the three detectors flags the image."],
-  F4: ["Majority vote", "At least two detectors agree."],
+  F3: ["Sensitive", "At least one of the three detectors flags the image."],
+  F4: ["Strict", "At least two detectors agree."],
   F5: [
     "Classical + D2PRL",
     "D2PRL and at least one classical detector agree.",
@@ -61,7 +65,7 @@ export const defaults: Limits = {
   max_pixels: 2000000,
 };
 export interface Photo {
-  file: File;
+  file?: File;
   url: string;
   width: number;
   height: number;

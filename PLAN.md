@@ -80,20 +80,25 @@ All job endpoints check the session cookie. A job ID alone never grants access. 
 
 ## Phase 0: Baseline
 
-- [ ] GitHub Actions: install from `uv.lock` and `package-lock.json`
-- [ ] Run existing Python tests, frontend type check, production build
-- [ ] Add a parity test: run the detector on a few sample images (one forged, one authentic) and pin decisions, F1 to F5 masks, dimensions, orientation
-- [ ] Add `DETECTOR_BACKEND=fake` with configurable latency and failure injection
+- [x] Add a [GitHub Actions workflow](.github/workflows/ci.yml) that installs locked Python and frontend dependencies and runs pytest, TypeScript, and the Next.js build.
+- [x] Run the isolated baseline Python suite and frontend type check. All 33 baseline tests passed.
+- [x] Verify a local Next.js production build with webpack.
+- [x] Confirm both jobs passed in [GitHub Actions](https://github.com/iamabd55/doppel/actions/runs/46372089806) for the Phase 0 implementation commit `d49e9eb`. CI installed from both lockfiles, ran pytest and TypeScript, and built the frontend with webpack.
+- [x] Add [parity tests](tests/test_pipeline_baseline.py) for synthetic forged and authentic images in both analysis modes. The tests pin detector decisions, F1 to F5 masks, dimensions, and EXIF orientation through the synchronous API with real DCT and SIFT and a fixed D2PRL response.
+- [x] Add [`DETECTOR_BACKEND=fake`](detector/d2prl/fake.py) with configurable D2PRL latency and simulated timeout, unavailability, and malformed masks. [Backend tests](tests/test_fake_detector.py)
 
 **Done when:** CI is green and the parity test pins current outputs.
 
 ## Phase 1: Job API with a plain worker (core fix)
 
-- [ ] Postgres + migrations (Alembic), `jobs` table
-- [ ] `POST /jobs`: stream upload to temp file, validate by decoding with Pillow, set a pixel limit, finalize under a generated name
-- [ ] Status and result endpoints
-- [ ] Simple worker process that polls Postgres for `queued` jobs and runs the existing pipeline
-- [ ] Atomic claim:
+The migration applied successfully to an isolated PostgreSQL instance. The full suite with PostgreSQL enabled returned 37 passes and one failure. Five simultaneous uploads received distinct job IDs, but a status lookup returned HTTP 404. Each request began without a session cookie and could create a separate session, while the browser retained only one cookie. Establish a session before accepting concurrent first-time uploads and rerun the acceptance test. [Job API](api/jobs.py) · [PostgreSQL tests](tests/test_jobs.py)
+
+- [x] Add the frontend flag `NEXT_PUBLIC_USE_JOBS` and retain the synchronous flow as the default. The opt-in path submits an upload, polls with backoff and jitter, pauses polling in hidden tabs, and fetches the result when ready. It uses an optional same-origin Next.js rewrite configured with `DOPPEL_INTERNAL_API_ORIGIN`. TypeScript passes. Browser acceptance remains pending. [Studio](frontend/components/Studio.tsx) · [Polling](frontend/components/jobs.ts)
+- [x] Postgres + migrations (Alembic), `jobs` table
+- [x] `POST /jobs`: stream upload to temp file, validate by decoding with Pillow, set a pixel limit, finalize under a generated name
+- [x] Status and result endpoints
+- [x] Simple worker process that polls Postgres for `queued` jobs and runs the existing pipeline
+- [x] Atomic claim:
   ```sql
   UPDATE jobs
   SET status='running', attempts=attempts+1,
@@ -102,65 +107,76 @@ All job endpoints check the session cookie. A job ID alone never grants access. 
   RETURNING *;
   ```
   Zero rows means someone else has it, so skip.
-- [ ] Store the result file before marking `succeeded`
-- [ ] Frontend: submit, then poll `GET /jobs/{id}` with backoff and jitter, pause in hidden tabs
-- [ ] Feature flag `NEXT_PUBLIC_USE_JOBS`, old sync path stays
+- [x] Store the result file before marking `succeeded`
+- [ ] Test two concurrent uploads against PostgreSQL and the plain worker. Verify both return job IDs and both results can be retrieved. Verify the same flow from the frontend with the feature flag enabled.
 
 **Done when:** two concurrent uploads both get job IDs, no `503 busy`, both results come back correct.
 
 ## Phase 2: Sessions, quotas, idempotency, failure codes
 
-- [ ] Session cookie (random token, hash stored, HttpOnly, SameSite)
-- [ ] Ownership checks on every job endpoint
-- [ ] Idempotency: unique `(session_id, idempotency_key)`, `request_hash` check, `409` on mismatch
-- [ ] Admission control: take `pg_advisory_xact_lock`, count `queued + running` jobs, enforce global cap and per-session cap in the same transaction
-- [ ] Semaphore per API process to cap uploads still being staged
-- [ ] Failure codes wired through to the UI with readable messages
-- [ ] Frontend generates one idempotency key per submission and reuses it on retry
+- [x] Session cookie (random token, hash stored, HttpOnly, SameSite)
+- [x] Ownership checks on every job endpoint
+- [x] Idempotency: unique `(session_id, idempotency_key)`, `request_hash` check, `409` on mismatch
+- [x] Admission control: take `pg_advisory_xact_lock`, count `queued + running` jobs, enforce global cap and per-session cap in the same transaction
+- [ ] Bound uploads before multipart parsing. The current semaphore only limits staging after parsing.
+- [x] Failure codes wired through to the UI with readable messages
+- [x] Frontend generates one idempotency key per submission and reuses it on retry
+- [ ] Generate a new submission key when the user retries a job that has reached a terminal failure. Keep the same key when retrying an upload whose acceptance is unknown.
 
 **Done when:** a retried POST returns the same job, another session gets `404`, and the cap returns `429`/`503` correctly under parallel requests.
 
 ## Phase 3: RabbitMQ + Celery + sweeper (resume depth)
 
-- [ ] Celery app, RabbitMQ broker, `acks_late`, prefetch 1, one worker slot to start
-- [ ] After DB commit, publish the job ID, set `published_at`. Enable `confirm_publish`.
-- [ ] Task = atomic claim, then run pipeline. Duplicate delivery hits zero rows and is acked and dropped.
-- [ ] Set RabbitMQ `consumer_timeout` above the longest job time
-- [ ] Sweeper (Celery beat or a loop):
+Verified one sample through the running Compose stack using real RabbitMQ and Celery with simulated D2PRL. The sample moved through queued and running to succeeded, and the result returned all eight masks. The user subsequently reported successful detection and queue operation in the browser after switching the worker to Modal.
+
+- [x] Celery app, RabbitMQ broker, `acks_late`, prefetch 1, one worker slot to start
+- [x] After DB commit, publish the job ID, set `published_at`. Enable `confirm_publish`.
+- [x] Task = atomic claim, then run pipeline. Duplicate delivery hits zero rows and is acked and dropped.
+- [x] Set RabbitMQ `consumer_timeout` above the longest job time
+- [x] Sweeper (Celery beat or a loop):
   - republish jobs where `published_at` is null or stale
   - expired lease with `attempts < max` goes back to `queued`, otherwise `failed(worker_lost)`
   - delete expired files and rows
-- [ ] Bounded retries for transient Modal errors within a job deadline
-- [ ] Save `modal_call_id` as soon as the call is spawned, reconnect to it on retry
-- [ ] Replace the Phase 1 plain worker
+- [x] Bounded retries for transient Modal errors within a job deadline
+- [x] Save `modal_call_id` as soon as the call is spawned, reconnect to it on retry
+- [x] Add Celery dispatch while retaining PostgreSQL polling mode.
+- [ ] Test duplicate delivery through RabbitMQ and kill a worker during a running job to verify recovery.
 
 **Done when:** killing a worker mid-job recovers or fails explicitly within the deadline, and sending the same message twice produces exactly one result.
 
 ## Phase 4: Frontend recovery and UX
 
-- [ ] Show `Uploading -> Queued -> Analyzing -> Complete` or a specific failure
-- [ ] Store job ID in browser storage after `202`
-- [ ] On refresh, restore the job and authorized preview, fetch result immediately if complete
-- [ ] Show the expiry time in the UI
-- [ ] Preserve the existing viewer and all five fusion mask choices
+- [x] Show `Uploading -> Queued -> Analyzing -> Complete` or a specific failure
+- [x] Store job ID in browser storage after `202`
+- [x] On refresh, restore the job and authorized preview, fetch result immediately if complete
+- [x] Show the expiry time in the UI
+- [x] Preserve the existing viewer and all five fusion mask choices
+
+- [ ] Verify refresh and mask switching in a browser against running services.
 
 **Done when:** refresh while queued, then reopen the finished overlay and switch masks, all working.
 
 ## Phase 5: Docker Compose
 
-- [ ] One backend Dockerfile, different commands for API, worker, beat/sweeper
-- [ ] Separate production Dockerfile for Next.js
-- [ ] Compose services: api, worker, sweeper, frontend, postgres, rabbitmq, one-shot `migrate`, proxy (if used)
-- [ ] Named volumes for Postgres, RabbitMQ, analysis files
-- [ ] Private network, only the proxy or frontend exposed
-- [ ] `.dockerignore`: datasets, venv, credentials, D2PRL checkpoint
-- [ ] Only the worker gets Modal credentials
-- [ ] Health checks for API, readiness, worker
-- [ ] `.env.example`, README quickstart
+- [x] One backend Dockerfile, different commands for API, worker, beat/sweeper
+- [x] Separate production Dockerfile for Next.js
+- [x] Compose services: api, worker, sweeper, frontend, postgres, rabbitmq, one-shot `migrate`, proxy (if used)
+- [x] Named volumes for Postgres, RabbitMQ, analysis files
+- [x] Private network, only the proxy or frontend exposed
+- [x] `.dockerignore`: datasets, venv, credentials, D2PRL checkpoint
+- [x] Only the worker gets Modal credentials
+- [x] Health checks for API, readiness, worker
+- [x] `.env.example`, README quickstart
+
+- [x] Start the local Compose stack and verify a sample through the frontend proxy, API, PostgreSQL, RabbitMQ, and Celery worker.
+- [ ] Repeat startup from a clean checkout and verify accepted jobs and completed results survive a Compose restart.
+- [ ] Verify that API readiness checks PostgreSQL and that the queued stack starts in Modal mode with credentials supplied only to the worker. The current API readiness check depends on a locally initialized inference pipeline.
 
 **Done when:** `docker compose up` works from a clean clone and accepted jobs survive `docker compose restart`.
 
 ## Phase 6: Tests, load test, CI tiers
+
+The repository has a job test suite and a load-test script. The current integration workflow starts PostgreSQL and RabbitMQ, but its tests use the PostgreSQL polling worker. The Docker job validates and builds images. Running the Compose stack, browser smoke testing, real Celery delivery and worker-crash testing, and a manual real-Modal check still need verification or workflow coverage. [CI workflow](.github/workflows/ci.yml) · [Load test](scripts/load_test.py)
 
 Tests (use the fake detector, real Postgres and RabbitMQ):
 
