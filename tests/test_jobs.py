@@ -173,19 +173,21 @@ async def test_parity_and_simultaneous_submissions(clean_db):
         while worker.poll_once():
             pass
 
-        for jid in job_ids:
-            status_resp = await client.get(f"/api/v1/jobs/{jid}")
+        for r in responses:
+            jid = r.json()["job_id"]
+            cookies = r.cookies
+            status_resp = await client.get(f"/api/v1/jobs/{jid}", cookies=cookies)
             assert status_resp.status_code == 200
             assert status_resp.json()["status"] == "succeeded"
 
-            result_resp = await client.get(f"/api/v1/jobs/{jid}/result")
+            result_resp = await client.get(f"/api/v1/jobs/{jid}/result", cookies=cookies)
             assert result_resp.status_code == 200
             body = result_resp.json()
             assert body["detectors"] == sync_body["detectors"]
             assert body["fusion"] == sync_body["fusion"]
             assert body["masks"] == sync_body["masks"]
 
-            preview_resp = await client.get(f"/api/v1/jobs/{jid}/preview")
+            preview_resp = await client.get(f"/api/v1/jobs/{jid}/preview", cookies=cookies)
             assert preview_resp.status_code == 200
             assert preview_resp.content == image
 
