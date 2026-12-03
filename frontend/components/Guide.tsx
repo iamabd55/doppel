@@ -10,7 +10,7 @@ import {
 import Link from "next/link";
 import Comparison from "./Comparison";
 import { BenchmarkSummary } from "./Benchmarks";
-import { detectors, detectorIds } from "./model";
+import { detectors, detectorIds, repositoryUrl } from "./model";
 
 export function SampleFrame() {
   return (
@@ -174,7 +174,7 @@ export function Guide() {
           <a href="#how">How it works</a>
           <a href="#detectors">Detectors</a>
           <a href="#privacy">Privacy</a>
-          <a href="https://github.com/iamabd55">GitHub</a>
+          <a href={repositoryUrl}>GitHub</a>
           <Link href="/methodology">Methodology</Link>
         </nav>
       </footer>

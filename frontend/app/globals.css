@@ -149,6 +149,26 @@ html:has(.topnav) {
 .mobilemenu {
   display: none;
 }
+.navactions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.navgithub,
+.navlinks .navgithub {
+  background: #171717;
+  color: white;
+  white-space: nowrap;
+}
+.navgithub:hover,
+.navlinks .navgithub:hover {
+  background: #343434;
+  color: white;
+}
+.navlinks .navgithub-mobile {
+  display: none;
+}
 .headline {
   position: relative;
   margin: clamp(26px, 3.2vw, 55px) auto 18px;
@@ -797,8 +817,18 @@ legend {
   .navlinks a {
     min-height: 44px;
   }
-  .navcta {
+  .navactions {
     margin-left: auto;
+  }
+  .navgithub-desktop {
+    display: none;
+  }
+  .navlinks .navgithub-mobile {
+    display: inline-flex;
+    align-self: flex-start;
+    padding-inline: 18px;
+  }
+  .navcta {
     font-size: 12px;
     padding: 8px 13px;
     min-height: 44px;

@@ -1,3 +1,4 @@
+export const repositoryUrl = "https://github.com/iamabd55/doppel";
 export const useJobs = process.env.NEXT_PUBLIC_USE_JOBS === "true";
 export const origin = useJobs ? "" : (
   process.env.NEXT_PUBLIC_API_ORIGIN || "http://127.0.0.1:8000"

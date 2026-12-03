@@ -24,6 +24,7 @@ import {
   useJobs,
   detectorIds,
   ruleIds,
+  repositoryUrl,
 } from "./model";
 import {
   clearActiveJob,
@@ -36,6 +37,17 @@ import {
 
 function formatList(limits: Limits) {
   return limits.formats.map((f) => (f === "JPEG" ? "JPG" : f)).join(", ");
+}
+
+function GitHubLink({ mobile = false }: { mobile?: boolean }) {
+  return (
+    <a className={`btn navgithub ${mobile ? "navgithub-mobile" : "navgithub-desktop"}`} href={repositoryUrl}>
+      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M12 .75C5.73.75.65 5.84.65 12.12c0 5.02 3.25 9.28 7.76 10.79.57.11.78-.25.78-.55v-2.11c-3.16.69-3.82-1.34-3.82-1.34-.52-1.31-1.27-1.66-1.27-1.66-1.04-.71.08-.70.08-.70 1.15.08 1.75 1.18 1.75 1.18 1.02 1.74 2.67 1.24 3.32.95.1-.73.4-1.24.72-1.52-2.52-.29-5.17-1.26-5.17-5.62 0-1.24.44-2.25 1.17-3.04-.12-.29-.51-1.44.11-3.01 0 0 .95-.30 3.12 1.16a10.9 10.9 0 0 1 5.68 0c2.17-1.46 3.12-1.16 3.12-1.16.62 1.57.23 2.72.11 3.01.73.79 1.17 1.80 1.17 3.04 0 4.37-2.65 5.33-5.18 5.61.41.35.77 1.04.77 2.10v3.11c0 .30.20.66.78.55 4.50-1.51 7.75-5.77 7.75-10.79C23.35 5.84 18.27.75 12 .75Z" />
+      </svg>
+      GitHub
+    </a>
+  );
 }
 function limitText(limits: Limits) {
   return (
@@ -302,14 +314,18 @@ export default function Studio() {
           <a href="#how" aria-current={activeSection === "how" ? "location" : undefined}>How it works</a>
           <a href="#detectors" aria-current={activeSection === "detectors" ? "location" : undefined}>Detectors</a>
           <Link href="/methodology">Methodology</Link>
+          <GitHubLink mobile />
         </div>
-        <a
-          className="btn primary navcta"
-          href="#upload"
-          onClick={() => setMenu(false)}
-        >
-          Analyze image <ArrowUpRight size={16} />
-        </a>
+        <div className="navactions">
+          <GitHubLink />
+          <a
+            className="btn primary navcta"
+            href="#upload"
+            onClick={() => setMenu(false)}
+          >
+            Analyze image <ArrowUpRight size={16} />
+          </a>
+        </div>
         <button
           className="mobilemenu"
           aria-label="Toggle navigation"
