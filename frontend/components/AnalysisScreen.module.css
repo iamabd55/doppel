@@ -1,0 +1,84 @@
+.screen {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  padding: clamp(20px, 4vw, 48px);
+  background: radial-gradient(ellipse at 50% 40%, #e7daff 0%, transparent 58%), #faf8ff;
+  text-align: center;
+}
+.brand { width: 110px; height: auto; }
+.content {
+  width: min(100%, 46rem);
+  align-self: center;
+  justify-self: center;
+  min-width: 0;
+  padding: 3rem 0;
+}
+.frame {
+  position: relative;
+  isolation: isolate;
+  width: clamp(155px, 34vw, 250px);
+  margin: 0 auto clamp(36px, 6vh, 64px);
+}
+.frame::before, .frame::after, .slide {
+  border: 1px solid #d9c9f0;
+  border-radius: 18px;
+}
+.frame::before, .frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  transform: rotate(-10deg);
+  background: #d0b6f6;
+}
+.frame::after {
+  transform: rotate(6deg);
+  background: #eee4ff;
+}
+.slide {
+  position: relative;
+  padding: 9px;
+  background: white;
+  box-shadow: 0 16px 34px #45207120;
+}
+.preview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 10px;
+  color: var(--purple);
+  background: repeating-linear-gradient(0deg, transparent 0 15px, #dbccef 16px), #f4eefc;
+}
+.preview img { width: 100%; height: 100%; object-fit: contain; }
+.beam {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent 69%, #aa82ff77 97%, #fff);
+  border-bottom: 2px solid #7434d9;
+  animation: inspect 3.2s ease-in-out infinite alternate;
+}
+@keyframes inspect {
+  from { transform: translateY(-96%); }
+  to { transform: translateY(-2%); }
+}
+.content h1 { font-size: clamp(30px, 5vw, 54px); text-wrap: balance; }
+.content p { margin: 14px 0; color: var(--muted); }
+.filename {
+  color: #614d77;
+  font: 0.8rem/1.6 ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .beam { animation: none; transform: translateY(-46%); }
+}
+.progress { width: min(100%, 22rem); margin: 22px auto 14px; }
+.progressLabel { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; color: var(--muted); font-size: 0.85rem; }
+.progressLabel strong { color: var(--purple); font-size: 1rem; font-variant-numeric: tabular-nums; }
+.track { margin-top: 7px; height: 8px; border-radius: 999px; background: #e2d6f2; overflow: hidden; }
+.fill { height: 100%; border-radius: inherit; transform-origin: left; background: linear-gradient(90deg, #9870ed, var(--purple)); transition: transform 160ms linear; }
+@media (prefers-reduced-motion: reduce) {
+  .fill { transition: none; }
+}

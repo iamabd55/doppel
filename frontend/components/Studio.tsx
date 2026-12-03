@@ -7,7 +7,6 @@ import {
   Image as ImageIcon,
   Menu,
   X,
-  LoaderCircle,
   ScanLine,
   Layers,
   AlertCircle,
@@ -15,6 +14,7 @@ import {
 import Brand from "./Brand";
 import { Guide, SampleFrame } from "./Guide";
 import Results from "./Results";
+import AnalysisScreen from "./AnalysisScreen";
 import {
   Analysis,
   Photo,
@@ -64,7 +64,7 @@ export default function Studio() {
     request = useRef<AbortController | null>(null),
     idempotencyKey = useRef<string | null>(null);
   useEffect(() => {
-    if (result) return;
+    if (result || busy) return;
     const sections = Array.from(document.querySelectorAll<HTMLElement>(".studio #home, .studio section[id]"));
     const observer = new IntersectionObserver((entries) => {
       const current = entries.find((entry) => entry.isIntersecting)?.target.id;
@@ -76,7 +76,7 @@ export default function Studio() {
     }, { rootMargin: "-20% 0px -75% 0px" });
     sections.forEach((section) => observer.observe(section));
     return () => observer.disconnect();
-  }, [result]);
+  }, [result, busy]);
   useEffect(() => {
     const abort = new AbortController();
     fetch(origin + "/api/v1/capabilities", { signal: abort.signal })
@@ -119,9 +119,11 @@ export default function Studio() {
               );
             }
           } finally {
-            if (request.current === restoreAbort) request.current = null;
-            setBusy(false);
-            setJobStage("");
+            if (request.current === restoreAbort) {
+              request.current = null;
+              setBusy(false);
+              setJobStage("");
+            }
           }
         })();
       }
@@ -144,6 +146,7 @@ export default function Studio() {
     idempotencyKey.current = null;
     clearActiveJob();
     setPhoto(null);
+    setShowResults(false);
     setResult(null);
     setReading(false);
     setError("");
@@ -278,8 +281,15 @@ export default function Studio() {
       setJobStage("");
     }
   }
-  if (photo && result)
+  const [showResults, setShowResults] = useState(false);
+  useEffect(() => {
+    if (!result) return;
+    const timer = window.setTimeout(() => setShowResults(true), 450);
+    return () => window.clearTimeout(timer);
+  }, [result]);
+  if (photo && result && showResults)
     return <Results photo={photo} result={result} reset={clear} expiresAt={expiresAt} />;
+  if (busy || result) return <AnalysisScreen photo={photo} stage={result ? "Ready" : jobStage} />;
   return (
     <main id="main" className="studio">
       <nav className="topnav" aria-label="Main">
@@ -330,7 +340,7 @@ export default function Studio() {
           }
           onDragOver={(e) => {
             e.preventDefault();
-            if (!busy) setDrag(true);
+            setDrag(true);
           }}
           onDragLeave={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node))
@@ -372,16 +382,15 @@ export default function Studio() {
               <div className="actions">
                 <button
                   className="btn primary"
-                  disabled={busy}
                   onClick={analyze}
                 >
-                  {busy ? <LoaderCircle /> : <ScanLine />}
-                  {busy ? "Analyzing…" : error ? "Try again" : "Analyze image"}
+                  <ScanLine />
+                  {error ? "Try again" : "Analyze image"}
                 </button>
-                <button disabled={busy} onClick={() => input.current?.click()}>
+                <button onClick={() => input.current?.click()}>
                   Replace
                 </button>
-                <button disabled={busy} onClick={clear}>
+                <button onClick={clear}>
                   Remove
                 </button>
               </div>
@@ -429,11 +438,7 @@ export default function Studio() {
             </>
           )}
           <div role="status">
-            {reading
-              ? "Opening image…"
-              : busy
-                ? (jobStage || "Checking for duplicated regions…")
-                : ""}
+            {reading ? "Opening image…" : ""}
           </div>
           {error && (
             <div className="error" role="alert">
