@@ -69,8 +69,11 @@ services:
       DOPPEL_JOB_DISPATCH: ${DOPPEL_JOB_DISPATCH:-celery}
       DOPPEL_ENABLE_SYNC: ${DOPPEL_ENABLE_SYNC:-true}
       DETECTOR_BACKEND: ${DETECTOR_BACKEND:-modal}
+      DOPPEL_D2PRL_APP: ${DOPPEL_D2PRL_APP:-doppel-d2prl}
       DOPPEL_FAKE_LATENCY_MS: ${DOPPEL_FAKE_LATENCY_MS:-0}
       DOPPEL_FAKE_FAILURE: ${DOPPEL_FAKE_FAILURE:-none}
+      MODAL_TOKEN_ID: ${MODAL_TOKEN_ID:-}
+      MODAL_TOKEN_SECRET: ${MODAL_TOKEN_SECRET:-}
     volumes:
       - job_data:/data/jobs
     depends_on:
